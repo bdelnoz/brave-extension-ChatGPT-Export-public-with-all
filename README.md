@@ -1,10 +1,21 @@
+<!--
+DOCUMENT INFORMATION
+Document Name: README.md
+Author: Bruno DELNOZ / @NoXoZ.be
+Email: bruno.delnoz@protonmail.com
+Version: v7.0.6
+Date / Time: 2026-12-02 17:25 +0100
+Project: ChatGPT Export
+Short description: Existing project documentation preserved and synchronized to the current release.
+-->
+
 <div align="center">
 
 # ChatGPT Export — by NoXoZ.be
 
-**v7.0.0** · Independent Brave / Chromium extension
+**v7.0.6** · Independent Brave / Chromium extension
 
-[![Version](https://img.shields.io/badge/version-7.0.0-blue)]()
+[![Version](https://img.shields.io/badge/version-7.0.6-blue)]()
 [![License](https://img.shields.io/badge/license-NoXoZ%20Personal%20v1.0-lightgrey)]()
 [![Platform](https://img.shields.io/badge/platform-Brave%20%7C%20Chrome%20%7C%20Chromium-informational)]()
 [![Telemetry](https://img.shields.io/badge/telemetry-none-success)]()
@@ -21,6 +32,28 @@
 Browser extension for exporting ChatGPT conversations, complete ChatGPT Projects, or an entire account's chats, into structured Markdown ZIP archives.
 
 **v7.0.0** is the major-release baseline built from the validated **v6.1.4 p24** codebase, preserving the p24 project-source official-flow fix and the existing export behavior.
+
+## v7.0.6 — MAXI DEV integration fix
+
+The host initializes an absent or invalid developer split to 55% User / 45% Developer. A previously saved valid ratio is preserved. The separator, drag handling and independent panes are rendered entirely by the unchanged Generic UI v7.0.3. The host title allows wrapping so the release version remains readable. No export-engine change.
+
+## v7.0.5 — Packaging and documentation
+
+Chromium is the reference browser; Brave and Chrome are supported targets. The supplied Generic UI v7.0.3 is installed unchanged, including its original ZIP in `ui/`. This release changes packaging, documentation and release identification, not the export engine. Live authenticated browser regression testing remains outstanding.
+
+See `SPECIFICATIONS_GLOBAL.md`, `SPECIFICATIONS_GLOBAL_FR.md`, `SPECIFICATIONS.md`, `SPECIFICATIONS_FR.md`, `CHANGELOG.md` and `WHY.md`.
+
+## v7.0.4 — Downloaded Files correction
+
+FULL CHAT and FULL PROJECT now also collect explicit Markdown sandbox download links from visible assistant messages, preserving the conversation and message IDs. Structured references and payload validation are retained. Code examples and bare paths are not treated as downloads. The immutable Generic UI remains v7.0.3. Server-side file availability and authenticated retrieval still require live validation.
+
+## v7.0.3 — Generic UI standard
+
+Toolbar Hide / Show restores the last mode and geometry. MINI has all eight resize handles. VIS (MINI) / Always Visible (MAXI) is on the title row with compact rounded pastel red/green states. MAXI DEV has an independently scrollable split layout and a persistent draggable horizontal separator. Shared title/signature/version, support link and Target Folder are rendered by Generic UI. Existing live batch visibility, stop, reload and export behavior are retained. The immutable, reusable `ui/NoXoZ_GENERIC_UI_v7.0.3.zip` is also distributed separately; see the consolidated specification and integration README.
+
+## v7.0.1 — Full Project identity correction
+
+Project navigation links and conversation URLs can represent the same project with or without its display slug. Project identity and discovery now compare the immutable project ID rather than requiring identical URL prefixes. The actual project name remains mandatory and is retrieved from the existing DOM selectors. No new API, fallback name, permissions, or navigation workflow is introduced. The previous clipboard and developer log features are retained.
 
 ## Features
 
@@ -161,7 +194,7 @@ Each batch is finalized before the next one starts.
 | [`SECURITY.md`](SECURITY.md) | Security model, download validation |
 | [`DONATE.md`](DONATE.md) | Voluntary project support |
 | [`LICENSE`](LICENSE) | NoXoZ Personal License v1.0 |
-| `ChatGPT-Export_v7.0.0_Product_Guide.pdf` | Full product guide (batching, examples, version history) |
+| `ChatGPT-Export_v7.0.6_Product_Guide.pdf` | Full product guide (batching, examples, version history) |
 
 ---
 
@@ -170,3 +203,12 @@ Each batch is finalized before the next one starts.
 © 2026 Bruno DELNOZ / NoXoZ.be — All rights reserved.
 
 </div>
+
+
+## Generic UI shell (v7.0.3)
+
+`BUTTON <-> MINI <-> MAXI USER <-> MAXI DEV` — one level per arrow. All modes remember position; MINI and both MAXI modes remember independent sizes. Toolbar reopens the last mode. Fresh idle tabs are hidden; Always Visible and live batch restoration retain their previous behavior. Reload X restores geometry and mode without resetting preferences. See `ui/GENERIC_UI_SPECIFICATIONS.md` and `ui/README.md`. The host retains its own theme and business callbacks. The versioned Generic UI ZIP is an immutable source artifact, not a runtime script.
+
+## p31 — Copy MD to Clipboard
+
+The **Copy MD to Clipboard** toggle is ON by default and is available in MINI, MAXI USER and MAXI DEV when the current-chat FULL export is selected. Start Export retains the normal ZIP workflow, then copies the exact Markdown included in that archive to the system clipboard. The compact EXP button also follows this preference when it forces a current-chat FULL export. OFF preserves ZIP-only behavior. START, END, Full Project, ALL Full Chat and Project Sources never copy Markdown automatically. The preference is stored locally. If the browser refuses clipboard access (for example, the page is not focused), the ZIP is retained and a separate clipboard error is reported. The new `clipboardWrite` permission allows copying after a long export.

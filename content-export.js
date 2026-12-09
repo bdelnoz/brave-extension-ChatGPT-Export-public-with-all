@@ -1,15 +1,25 @@
 /*
+ * Release metadata
+ * Project: ChatGPT Export
+ * Author: Bruno DELNOZ / @NoXoZ.be
+ * Contact: bruno.delnoz@protonmail.com
+ * Date / Time: 2026-12-02 17:25 +0100
+ * CHANGELOG (from v7.0.5 packaging revision):
+ * v7.0.6 - 2026-12-02 17:25 +0100 - Bruno DELNOZ / @NoXoZ.be
+ * - Initialize a usable Generic UI split; preserve stored user ratios.
+ * v7.0.5 - 2026-12-02 17:12 +0100 - Bruno DELNOZ / @NoXoZ.be
+ * - Updated release identity and packaging; export logic unchanged.
+ */
+/*
  * ChatGPT Export - content-export.js
- * Version: v7.0.0
- * Patch: p26
+ * Version: v7.0.6
  * Developer: @NoXoZ.be
  * Local current-chat, project, and ALL-account-chat export.
  */
 (function cgxInit() {
   'use strict';
 
-  const VERSION = '7.0.0';
-  const PATCH = 'p26';
+  const VERSION = '7.0.6';
   const WIDGET_ID = 'cgx-widget';
   const LOADED_KEY = '__CGX_EXPORT_V503_LOADED__';
   const STORAGE_KEY = 'cgx.v3.state';
@@ -17,13 +27,16 @@
   const DEFAULTS = {
     mode: 'mini',
     dev: false,
-    visible: true,
+    visible: false,
+    alwaysVisible: false,
+    developerSplit: 0.55,
     exportMode: 'full',
     projectFullUi: false,
     allFullUi: false,
     projectSourcesUi: false,
     exportUploadedFiles: true,
     exportDownloadedFiles: false,
+    copyMarkdownToClipboard: true,
     messages: 25,
     chatsPerZip: 50,
     timeout: 600,
@@ -43,13 +56,45 @@
   let state = structuredCloneSafe(DEFAULTS);
   let runtime = { exporting: false, stop: false, status: 'Ready', logs: [], folderHandle: null, batchFolderPrepared: false, downloadTarget: '', metrics: createMetrics(), clickedExpandKeys: new Set() };
   const conversationDataCache = new Map();
-  let drag = null;
-  let resizeDrag = null;
   let repeatTimer = null;
   let repeatInterval = null;
   let buttonClickTimer = null;
   let suppressClickUntil = 0;
   let initPromise = null;
+  const UI = window.NoXoZGenericUI;
+  const UI_RESTORE_ONCE_KEY = 'cgx.ui.restoreAfterReloadOnce';
+  const UI_TAB_VISIBILITY_KEY = 'cgx.ui.visibleInTab';
+
+  function tabVisibility() {
+    try { return JSON.parse(sessionStorage.getItem(UI_TAB_VISIBILITY_KEY) || 'null'); }
+    catch { return null; }
+  }
+  function rememberTabVisibility() {
+    try { sessionStorage.setItem(UI_TAB_VISIBILITY_KEY, JSON.stringify({ visible: state.visible, mode: logicalUiMode() })); }
+    catch { /* browser storage unavailable */ }
+  }
+  function revealLiveExport() {
+    if (!state.visible) {
+      state.visible = true;
+      render();
+      applyStoredOrDefaultPosition();
+    }
+    rememberTabVisibility();
+  }
+
+  function logicalUiMode() {
+    return UI ? UI.logicalMode(state) : (state.mode === 'maxi' ? (state.dev ? 'maxiDev' : 'maxiUser') : state.mode);
+  }
+  function uiStorageKey() { return UI ? UI.storageKey(logicalUiMode()) : logicalUiMode(); }
+  function applyLogicalUiMode(mode) {
+    if (UI) UI.applyLogicalMode(state, mode);
+    else {
+      if (mode === 'button') { state.mode = 'button'; state.dev = false; }
+      else if (mode === 'mini') { state.mode = 'mini'; state.dev = false; }
+      else if (mode === 'maxiUser') { state.mode = 'maxi'; state.dev = false; }
+      else if (mode === 'maxiDev') { state.mode = 'maxi'; state.dev = true; }
+    }
+  }
 
   function structuredCloneSafe(value) { return JSON.parse(JSON.stringify(value)); }
   function now() { return Date.now(); }
@@ -95,6 +140,13 @@
     if (typeof state.projectSourcesUi !== 'boolean') state.projectSourcesUi = false;
     if (typeof state.exportUploadedFiles !== 'boolean') state.exportUploadedFiles = true;
     if (typeof state.exportDownloadedFiles !== 'boolean') state.exportDownloadedFiles = false;
+    if (typeof state.copyMarkdownToClipboard !== 'boolean') state.copyMarkdownToClipboard = true;
+    if (typeof state.alwaysVisible !== 'boolean') state.alwaysVisible = false;
+    // Legacy null/invalid ratios let the User pane consume almost all available space.
+    // Supply the host default to Generic UI; retain every valid user-selected ratio.
+    if (typeof state.developerSplit !== 'number' || !Number.isFinite(state.developerSplit) || state.developerSplit < 0 || state.developerSplit > 1) {
+      state.developerSplit = DEFAULTS.developerSplit;
+    }
 
     // v5.0.18: make the old default Maxi width slightly narrower without
     // overriding a genuinely custom user-resized width.
@@ -115,7 +167,7 @@
     }
   }
 
-  async function saveState() { await storageSet({ [STORAGE_KEY]: state }); }
+  async function saveState() { rememberTabVisibility(); await storageSet({ [STORAGE_KEY]: state }); }
 
   const BATCH_FOLDER_DB = 'cgx-export-batch-folder-v1';
   const BATCH_FOLDER_STORE = 'handles';
@@ -318,7 +370,10 @@
   }
 
   function setStatus(text) {
-    runtime.status = String(text || '');
+    const status = String(text || '');
+    runtime.status = runtime.stop && runtime.liveBatch && !/^(Stopped|Error:|Saved:|Stopping)/.test(status)
+      ? 'Stopping…' : runtime.batchContext && !/^(Project |ALL |Stopped|Stopping|Error:|Saved:)/.test(status)
+      ? `${runtime.batchContext}: ${status}` : status;
     render();
   }
 
@@ -378,23 +433,10 @@
     return `index showMoreClicked=${m.showMoreClicked} showMoreRounds=${m.showMoreRounds} expandErrors=${m.expandErrors} collectErrors=${m.collectErrors} containersSeen=${m.containersSeen} messagesCollected=${m.messagesCollected} messagesAfterRange=${m.messagesAfterRange} markdownChars=${m.markdownChars} loopBreakReason=${m.loopBreakReason}`;
   }
 
-  function header() {
-    const displayVersion = state.dev ? `v${VERSION} ${PATCH}` : `v${VERSION}`;
-    const first = `ChatGPT Export  @NoXoZ.be - ${displayVersion}`;
-    return `
-      <div class="cgx-header" data-drag="true">
-        <div class="cgx-title-row"><div class="cgx-title">${esc(first)}</div></div>
-        <div class="cgx-controls-row">
-          <button class="cgx-head-btn ${state.dev ? 'on' : ''}" data-action="toggle-dev">${state.dev ? 'User' : 'Dev'}</button>
-          ${state.dev ? '<button class="cgx-head-btn reload" data-action="reload">Reload Ext</button>' : ''}
-          <button class="cgx-head-btn" data-action="mode-up" title="Button → Mini → Maxi">‹</button>
-          <button class="cgx-head-btn ${state.mode === 'maxi' ? 'on' : ''}" data-mode="maxi">Maxi</button>
-          <button class="cgx-head-btn ${state.mode === 'mini' ? 'on' : ''}" data-mode="mini">Mini</button>
-          <span class="cgx-spacer"></span>
-          <button class="cgx-head-btn dot" data-action="mode-down" title="Maxi → Mini → Button">•</button>
-        </div>
-      </div>`;
-  }
+  function alwaysVisibleButton() { return UI.visibilityButton(state, logicalUiMode()); }
+  function navControls() { return UI.navControls(logicalUiMode()); }
+  function displayVersion() { return chrome.runtime.getManifest?.().version || VERSION; }
+  function header() { return UI.header(state, { name: 'ChatGPT Export', version: displayVersion() }); }
 
   function rangeButton(mode, label) {
     return `<button class="cgx-range ${!state.projectFullUi && !state.allFullUi && !state.projectSourcesUi && state.exportMode === mode ? 'selected' : ''}" data-range="${mode}">${esc(label)}</button>`;
@@ -415,6 +457,15 @@
   function fileExportToggleButton(kind, label, mini = false) {
     const enabled = kind === 'uploaded' ? state.exportUploadedFiles : state.exportDownloadedFiles;
     return `<button class="cgx-range ${mini ? 'cgx-mini-project ' : ''}${enabled ? 'selected' : ''}" data-file-export-toggle="${kind}">${esc(label)}</button>`;
+  }
+
+  function isCurrentFullChatSelected() {
+    return state.exportMode === 'full' && !state.projectFullUi && !state.allFullUi && !state.projectSourcesUi;
+  }
+
+  function copyMarkdownToggle(mini = false) {
+    if (!isCurrentFullChatSelected()) return '';
+    return `<button type="button" class="cgx-range ${mini ? 'cgx-mini-project ' : ''}${state.copyMarkdownToClipboard ? 'selected' : ''}" data-copy-markdown="true" aria-pressed="${state.copyMarkdownToClipboard}" title="Save the ZIP and copy the current chat Markdown to the clipboard">Copy MD to Clipboard: ${state.copyMarkdownToClipboard ? 'ON' : 'OFF'}</button>`;
   }
 
   function rangeBlock() {
@@ -483,7 +534,7 @@
   }
 
   function statusLine() {
-    return `<div class="cgx-status-line"><span>Status:</span><strong>${esc(runtime.status)}</strong></div>`;
+    return `<div class="cgx-status-line"><span>Status:</span><strong title="${esc(runtime.status)}">${esc(runtime.status)}</strong></div>`;
   }
 
   function devPanel() {
@@ -491,17 +542,9 @@
     const folder = runtime.downloadTarget || (runtime.folderHandle ? runtime.folderHandle.name : 'not set');
     return `
       <div class="cgx-dev-box">
-        <div class="cgx-dev-title">DEVELOPER MODE</div>
+        ${UI.developerHeader()}
         ${timeoutBlock()}
-        <div class="cgx-row target">
-          <span class="cgx-label">Target Folder</span>
-          <span class="cgx-folder">${esc(folder)}</span>
-          <button class="cgx-small" data-action="pick-folder">Pick</button>
-          <button class="cgx-small" data-action="clear-folder">Clear</button>
-        </div>
-        <div style="display:flex;justify-content:flex-end;margin-top:3px;flex:0 0 auto">
-          <button class="cgx-small" data-action="export-log" title="Export developer log" style="min-height:18px;padding:1px 6px;font-size:8px">LOG</button>
-        </div>
+        ${UI.targetFolder(folder)}
         <pre class="cgx-logs">${esc([
           `mode=${state.mode}`,
           `exportMode=${state.exportMode}`,
@@ -559,32 +602,22 @@
       </div>`;
   }
 
-  function resizeHandles() {
-    return `
-      <span class="cgx-resize-handle cgx-resize-n" data-resize="n" title="Resize"></span>
-      <span class="cgx-resize-handle cgx-resize-e" data-resize="e" title="Resize"></span>
-      <span class="cgx-resize-handle cgx-resize-s" data-resize="s" title="Resize"></span>
-      <span class="cgx-resize-handle cgx-resize-w" data-resize="w" title="Resize"></span>
-      <span class="cgx-resize-handle cgx-resize-ne" data-resize="ne" title="Resize"></span>
-      <span class="cgx-resize-handle cgx-resize-nw" data-resize="nw" title="Resize"></span>
-      <span class="cgx-resize-handle cgx-resize-se" data-resize="se" title="Resize"></span>
-      <span class="cgx-resize-handle cgx-resize-sw" data-resize="sw" title="Resize"></span>`;
-  }
+  function resizeHandles() { return UI.resizeHandles(); }
 
   function renderMaxi() {
-    return `
-      ${header()}
+    const userContent = `
       ${statusLine()}
       ${rangeBlock()}
       ${messageNumberBlock()}
       ${chatsPerZipBlock()}
       ${locationRow()}
+      ${copyMarkdownToggle()}
       <div class="cgx-actions">
         <button class="cgx-export" data-action="export">Start Export</button>
         <button class="cgx-stop" data-action="stop" ${runtime.exporting ? '' : 'disabled'}>Stop Export</button>
       </div>
-      ${devPanel()}
-      ${resizeHandles()}`;
+      ${UI.supportButton('maxi')}`;
+    return UI.maxiLayout(header(), userContent, devPanel(), state.dev, state.developerSplit);
   }
 
   function renderMini() {
@@ -592,8 +625,9 @@
       <div class="cgx-mini-wrap" data-drag="true">
         <div class="cgx-mini-top">
           <span class="cgx-mini-title">Export</span>
-          <button class="cgx-head-btn mini-up" data-action="mode-up" title="Maxi">‹</button>
-          <button class="cgx-head-btn dot mini-dot" data-action="mode-down" title="Button mode">•</button>
+          ${alwaysVisibleButton()}
+        </div>
+        <div class="noxoz-ui-mini-nav">${navControls()}
         </div>
         <button class="cgx-mini-main" data-action="export">${runtime.exporting ? 'Stop Export' : 'Start Export'}</button>
         <div class="cgx-mini-range">
@@ -605,6 +639,7 @@
         ${projectUiButton('PROJECT', true)}
         ${fileExportToggleButton('uploaded', 'UPLOAD FILES', true)}
         ${fileExportToggleButton('downloaded', 'DOWNLOAD FILES', true)}
+        ${copyMarkdownToggle(true)}
         <div class="cgx-mini-msg-row">
           <span class="cgx-mini-label">#MSG</span>
           <button class="cgx-step" data-step="messages" data-delta="-1">−</button>
@@ -622,30 +657,34 @@
           <button class="cgx-choice ${!state.askSave ? 'selected no' : ''}" data-bool="askSave" data-value="false">No</button>
           <button class="cgx-choice ${state.askSave ? 'selected yes' : ''}" data-bool="askSave" data-value="true">Yes</button>
         </div>
-        <div class="cgx-status mini">${esc(runtime.status)}</div>
-        <div class="cgx-footer-mini">@NoXoZ.be<br>${state.dev ? `v${VERSION} ${PATCH}` : `v${VERSION}`}</div>
+        <div class="cgx-status mini" title="${esc(runtime.status)}">${esc(runtime.status)}</div>
+        ${UI.miniFooter(displayVersion())}
+        ${UI.supportButton('mini')}
       </div>`;
   }
 
   function renderButton() {
     return `
       <div class="cgx-button-shell" data-drag="true">
-        <button class="cgx-button-exp ${runtime.exporting ? 'running' : ''}" data-action="button-export" title="Click: export/stop. Double-click: Mini mode.">EXP</button>
+        <button class="cgx-button-exp ${runtime.exporting ? 'running' : ''}" data-action="button-export" title="Export / Stop">EXP</button>
+        <div class="noxoz-ui-nav-stack">${alwaysVisibleButton()}<button class="cgx-head-btn noxoz-ui-arrow" data-action="mode-up" title="Mini display">&gt;</button></div>
       </div>`;
   }
 
   function render() {
     if (!widget) return;
+    const scroll = UI.captureScroll(widget);
     widget.className = `cgx-mode-${state.mode} ${state.dev ? 'cgx-dev' : ''} ${runtime.exporting ? 'cgx-exporting' : ''}`;
     widget.dataset.cgxBatchExport = (!runtime.exporting && (state.projectFullUi || state.allFullUi)) ? '1' : '0';
     widget.dataset.cgxExporting = runtime.exporting ? '1' : '0';
-    widget.dataset.cgxAutosave = 'p26';
+    widget.dataset.cgxAutosave = VERSION;
     widget.style.display = state.visible ? '' : 'none';
     if (!state.visible) return;
     applyModeSize();
     if (state.mode === 'button') widget.innerHTML = renderButton();
     else if (state.mode === 'maxi') widget.innerHTML = renderMaxi();
-    else widget.innerHTML = renderMini();
+    else widget.innerHTML = `<div class="noxoz-ui-mini-scroll">${renderMini()}</div>${resizeHandles()}`;
+    UI.restoreScroll(widget, scroll);
     bindEvents();
   }
 
@@ -663,7 +702,8 @@
       e.preventDefault(); e.stopPropagation();
       const action = el.dataset.action;
       if (action === 'button-export') return buttonSingleClick();
-      if (action === 'toggle-dev') { state.dev = !state.dev; await saveState(); render(); }
+      if (action === 'toggle-av') { UI.toggleVisibilityPreference(state); await saveState(); render(); return; }
+      if (action === 'toggle-dev') { await setLogicalMode(state.dev ? 'maxiUser' : 'maxiDev'); }
       if (action === 'mode-down') await modeDown();
       if (action === 'mode-up') await modeUp();
       if (action === 'export') {
@@ -673,16 +713,11 @@
       if (action === 'reload') reloadExt();
       if (action === 'pick-folder') await pickFolder();
       if (action === 'clear-folder') { runtime.folderHandle = null; await clearBatchFolderHandle(); setStatus('Target cleared'); render(); }
+      if (action === 'clear-log') clearDevLog();
+      if (action === 'copy-log') await copyDevLog();
       if (action === 'export-log') exportDevLog();
     }));
 
-    const exp = widget.querySelector('.cgx-button-exp');
-    if (exp) exp.addEventListener('dblclick', async (e) => {
-      e.preventDefault(); e.stopPropagation();
-      if (buttonClickTimer) clearTimeout(buttonClickTimer);
-      buttonClickTimer = null;
-      await setMode('mini');
-    });
 
     widget.querySelectorAll('[data-all-ui]').forEach((el) => el.addEventListener('click', async (e) => {
       e.preventDefault(); e.stopPropagation();
@@ -713,6 +748,13 @@
       const kind = el.dataset.fileExportToggle;
       if (kind === 'uploaded') state.exportUploadedFiles = !state.exportUploadedFiles;
       if (kind === 'downloaded') state.exportDownloadedFiles = !state.exportDownloadedFiles;
+      await saveState(); render();
+    }));
+
+    widget.querySelectorAll('[data-copy-markdown]').forEach((el) => el.addEventListener('click', async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (!isCurrentFullChatSelected()) return;
+      state.copyMarkdownToClipboard = !state.copyMarkdownToClipboard;
       await saveState(); render();
     }));
 
@@ -780,101 +822,97 @@
   }
   function stepNumber(key, delta) { commitNumber(key, Number(state[key]) + delta); }
 
-  async function setMode(mode) {
-    if (!['button', 'mini', 'maxi'].includes(mode)) return;
+  async function setLogicalMode(mode) {
+    const valid = ['button', 'mini', 'maxiUser', 'maxiDev'];
+    if (!valid.includes(mode)) return;
     saveCurrentPosition();
     saveCurrentSize();
-    const previousMode = state.mode;
-    state.mode = mode;
+    applyLogicalUiMode(mode);
     state.visible = true;
-    if (mode === 'maxi' && previousMode !== 'maxi') {
-      state.dev = false;
-    }
     await saveState();
     render();
+    applyModeSize();
     applyStoredOrDefaultPosition();
     await saveState();
   }
+
+  async function setMode(mode) {
+    if (mode === 'maxi') return setLogicalMode('maxiUser');
+    if (mode === 'button' || mode === 'mini') return setLogicalMode(mode);
+  }
+
   async function modeDown() {
-    if (state.mode === 'maxi') return setMode('mini');
-    if (state.mode === 'mini') return setMode('button');
+    const current = logicalUiMode();
+    const target = UI ? UI.previous(current) : null;
+    if (target) return setLogicalMode(target);
   }
   async function modeUp() {
-    if (state.mode === 'button') return setMode('mini');
-    if (state.mode === 'mini') return setMode('maxi');
+    const current = logicalUiMode();
+    const target = UI ? UI.next(current) : null;
+    if (target) return setLogicalMode(target);
   }
 
   function saveCurrentPosition() {
     if (!widget || !state.visible) return;
     const r = widget.getBoundingClientRect();
-    state.positions[state.mode] = { left: Math.round(r.left), top: Math.round(r.top) };
+    state.positions[uiStorageKey()] = { left: Math.round(r.left), top: Math.round(r.top) };
   }
 
-  function defaultPosition(mode) {
+  function defaultPosition() {
     const w = widget?.offsetWidth || 240;
     const h = widget?.offsetHeight || 140;
-    const safe = 8;
-    const bottomOffset = mode === 'button' ? 72 : mode === 'mini' ? 82 : 96;
-    const xRatio = mode === 'button' ? 0.80 : mode === 'mini' ? 0.78 : 0.70;
-    const left = Math.round(window.innerWidth * xRatio);
-    const top = Math.round(window.innerHeight - h - bottomOffset);
-    return {
-      left: Math.min(Math.max(safe, left), Math.max(safe, window.innerWidth - w - safe)),
-      top: Math.min(Math.max(safe, top), Math.max(safe, window.innerHeight - h - safe))
-    };
+    if (UI) return UI.defaultPosition(w, h, window.innerWidth, window.innerHeight);
+    return { left: 8, top: Math.max(8, window.innerHeight - h - 8) };
   }
 
   function applyPosition(pos) {
     if (!widget || !pos) return;
     const w = widget.offsetWidth || 240;
     const h = widget.offsetHeight || 140;
-    const left = Math.max(8, Math.min(Number(pos.left) || 8, window.innerWidth - w - 8));
-    const top = Math.max(8, Math.min(Number(pos.top) || 8, window.innerHeight - h - 8));
+    const p = UI ? UI.clampPosition(pos, w, h, window.innerWidth, window.innerHeight) : pos;
+    const left = Math.round(Number(p.left) || 8);
+    const top = Math.round(Number(p.top) || 8);
     widget.style.left = `${left}px`;
     widget.style.top = `${top}px`;
     widget.style.right = 'auto';
     widget.style.bottom = 'auto';
-    state.positions[state.mode] = { left: Math.round(left), top: Math.round(top) };
+    state.positions[uiStorageKey()] = { left, top };
   }
 
-  function applyStoredOrDefaultPosition() { applyPosition(state.positions[state.mode] || defaultPosition(state.mode)); }
-
-  function clampWidgetSize(size) {
-    const userMinWidth = 248;
-    const devMinWidth = 300;
-    const minWidth = state.dev ? devMinWidth : userMinWidth;
-    const minHeight = 260;
-    const defaultWidth = state.dev ? 314 : 274;
-    const maxWidth = Math.max(minWidth, window.innerWidth - 16);
-    const maxHeight = Math.max(minHeight, window.innerHeight - 16);
-    return {
-      width: clamp(size?.width, minWidth, maxWidth, defaultWidth),
-      height: clamp(size?.height, minHeight, maxHeight, 420)
-    };
+  function applyStoredOrDefaultPosition() {
+    const key = uiStorageKey();
+    applyPosition(state.positions[key] || defaultPosition());
   }
+
+  function clampWidgetSize(size) { return UI.clampSize(logicalUiMode(), size, window.innerWidth, window.innerHeight); }
 
   function applyModeSize() {
     if (!widget) return;
-    if (state.mode !== 'maxi') {
+    const logical = logicalUiMode();
+    if (logical === 'button') {
       widget.style.width = '';
       widget.style.height = '';
       return;
     }
-    const size = state.sizes?.maxi ? clampWidgetSize(state.sizes.maxi) : null;
+    const key = uiStorageKey();
+    let size = state.sizes?.[key] ? clampWidgetSize(state.sizes[key]) : null;
+    if (!size && logical !== 'mini' && UI) size = UI.defaultSize(logical, window.innerWidth, window.innerHeight);
     if (size) {
       widget.style.width = `${size.width}px`;
       widget.style.height = `${size.height}px`;
-    } else {
+    } else if (logical === 'mini') {
+      // Preserve the established MINI default until the user resizes it.
       widget.style.width = '';
       widget.style.height = '';
     }
   }
 
   function saveCurrentSize() {
-    if (!widget || state.mode !== 'maxi' || !state.visible) return;
+    const logical = logicalUiMode();
+    if (!widget || logical === 'button' || !state.visible) return;
     const r = widget.getBoundingClientRect();
     const size = clampWidgetSize({ width: r.width, height: r.height });
-    state.sizes.maxi = { width: size.width, height: size.height };
+    state.sizes[uiStorageKey()] = { width: size.width, height: size.height };
   }
 
   function applyResizeBox(left, top, width, height) {
@@ -891,8 +929,9 @@
     widget.style.bottom = 'auto';
     widget.style.width = `${width}px`;
     widget.style.height = `${height}px`;
-    state.positions.maxi = { left: Math.round(left), top: Math.round(top) };
-    state.sizes.maxi = { width: Math.round(width), height: Math.round(height) };
+    const key = uiStorageKey();
+    state.positions[key] = { left: Math.round(left), top: Math.round(top) };
+    state.sizes[key] = { width: Math.round(width), height: Math.round(height) };
   }
 
   function requestStop() {
@@ -925,6 +964,7 @@
     runtime.stop = false;
     const effectiveExportMode = forceFull ? 'full' : state.exportMode;
     const effectiveAskSave = forceAskSave ? true : state.askSave;
+    const copyMarkdown = effectiveExportMode === 'full' && state.copyMarkdownToClipboard === true;
     resetMetrics(effectiveExportMode);
     runtime.clickedExpandKeys = new Set();
     log(`index start exportMode=${effectiveExportMode}${forceAskSave ? ' savePicker=forced' : ''}`);
@@ -983,6 +1023,16 @@
         await saveZip(chatZip.zipFilename, chatZip.zipBytes, saveHandle);
         setStatus(`Saved: ${chatZip.zipFilename}`);
         log(`saved ${chatZip.zipFilename}`);
+        if (copyMarkdown) {
+          try {
+            await copyExportMarkdown(markdown);
+            log('Markdown copied to clipboard');
+            setStatus('Markdown copied to clipboard — ZIP saved');
+          } catch (copyError) {
+            log(`Markdown clipboard error ${copyError?.message || copyError}`);
+            setStatus('ZIP saved — clipboard copy failed');
+          }
+        }
       } else {
         await saveMarkdown(markdownFilename, markdown, saveHandle);
         setStatus(`Saved: ${markdownFilename}`);
@@ -1002,10 +1052,57 @@
   }
 
 
+  async function copyExportMarkdown(markdown) {
+    // Export can take longer than transient user activation. clipboardWrite
+    // allows the browser extension to write after the existing ZIP save step.
+    let clipboardError;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(markdown);
+        return;
+      }
+    } catch (error) {
+      clipboardError = error;
+    }
+    // Compatibility fallback for Chromium clipboard implementations.
+    const previousFocus = document.activeElement;
+    const textArea = document.createElement('textarea');
+    textArea.value = markdown;
+    textArea.setAttribute('readonly', '');
+    textArea.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none;';
+    document.documentElement.appendChild(textArea);
+    try {
+      textArea.focus({ preventScroll: true });
+      textArea.select();
+      if (!document.execCommand('copy')) throw clipboardError || new Error('CLIPBOARD_COPY_REJECTED');
+    } finally {
+      textArea.remove();
+      try { previousFocus?.focus({ preventScroll: true }); } catch { /* best effort */ }
+    }
+  }
+
+  // ChatGPT uses both /g/g-p-<id>-<slug>/c/<chat> and /g/g-p-<id>/project.
+  // Compare the immutable project ID, without rewriting navigation URLs.
+  function projectIdFromPath(path) {
+    const match = String(path || '').match(/^\/g\/g-p-([a-f0-9]{32})(?=-|\/|$)/i);
+    return match ? match[1].toLowerCase() : '';
+  }
+
+  function sameProjectPath(path, basePath) {
+    const p = String(path || '').replace(/\/+$/, '');
+    const base = String(basePath || '').replace(/\/+$/, '');
+    if (!p || !base) return false;
+    const id = projectIdFromPath(p);
+    const baseId = projectIdFromPath(base);
+    if (id || baseId) return Boolean(id && baseId && id === baseId);
+    // Preserve the original matching behavior for legacy project routes.
+    return p === base || p.startsWith(`${base}/`);
+  }
+
   function projectChatMatchesBase(path, basePath) {
     const p = String(path || '').replace(/\/+$/, '');
     const base = String(basePath || '').replace(/\/+$/, '');
-    return Boolean(base && p.startsWith(`${base}/`) && /\/c\/[a-z0-9-]{10,}/i.test(p));
+    return Boolean(base && p !== base && sameProjectPath(p, base) && /\/c\/[a-z0-9-]{10,}/i.test(p));
   }
 
   function sameProjectName(a, b) {
@@ -1036,7 +1133,7 @@
           || el.textContent
           || ''
         );
-        const byPath = Boolean(basePath && path === basePath);
+        const byPath = Boolean(looksLikeProjectPath(path) && sameProjectPath(path, basePath));
         const byName = Boolean(projectName && sameProjectName(text, projectName));
         if (byPath || byName) projectElements.add(el);
       } catch { /* ignored */ }
@@ -1057,7 +1154,7 @@
           // not the whole sidebar containing many different projects.
           const foreignProjects = projectLinks.filter((a) => {
             const p = sameOriginPath(rawHref(a));
-            return basePath && p && p !== basePath;
+            return basePath && p && !sameProjectPath(p, basePath);
           }).length;
 
           candidates.push({
@@ -1084,6 +1181,12 @@
 
   function projectLinkBelongsToCurrentProject(a, path, basePath, projectName, scopedRoots) {
     if (projectChatMatchesBase(path, basePath)) return { ok: true, reason: 'project-path' };
+    // An explicitly identified foreign project must never pass a name/scope match.
+    const pathProjectId = projectIdFromPath(path);
+    const baseProjectId = projectIdFromPath(basePath);
+    if (pathProjectId && baseProjectId && pathProjectId !== baseProjectId) {
+      return { ok: false, reason: 'outside-project' };
+    }
 
     const rawLabel = norm([
       a.getAttribute?.('aria-label') || '',
@@ -1179,7 +1282,7 @@
           if (el.closest?.(`#${WIDGET_ID}`)) return;
           const hasProject = Array.from(el.querySelectorAll?.('a[href]') || []).some((a) => {
             const path = sameOriginPath(rawHref(a));
-            return path === basePath || projectChatMatchesBase(path, basePath);
+            return (looksLikeProjectPath(path) && sameProjectPath(path, basePath)) || projectChatMatchesBase(path, basePath);
           });
           if (hasProject && roots.size === 0) roots.add(el);
         });
@@ -2205,6 +2308,7 @@
       runtime.metrics.projectChatsDiscovered = chats.length;
       if (!chats.length) throw new Error('NO_ACCOUNT_CHATS_FOUND');
       log(`all-chat live export autosave target=${runtime.downloadTarget} browser=${browserName} account=${accountName}`);
+      if (runtime.stop) throw new Error('STOPPED_BY_USER');
       const response = await runtimeMessage({
         type: 'CGX_START_LIVE_ALL_CHAT_EXPORT',
         chats,
@@ -2218,12 +2322,13 @@
       });
       if (!response?.ok) throw new Error(response?.error || 'ALL_CHAT_EXPORT_START_FAILED');
       handedOff = true;
+      runtime.liveBatch = true;
       setStatus(`ALL ${chats.length}: opening chats…`);
       log(`all-chat live worker accepted chats=${chats.length}`);
     } catch (error) {
       runtime.exporting = false;
       runtime.stop = false;
-      setStatus(`Error: ${error.message || error}`);
+      setStatus(String(error.message) === 'STOPPED_BY_USER' ? 'Stopped' : `Error: ${error.message || error}`);
       log(`all-chat error ${error.message || error}`);
       render();
     } finally {
@@ -2266,6 +2371,7 @@
       runtime.metrics.projectChatsDiscovered = chats.length;
       if (!chats.length) throw new Error('NO_PROJECT_CHATS_FOUND');
 
+      if (runtime.stop) throw new Error('STOPPED_BY_USER');
       const response = await runtimeMessage({
         type: 'CGX_START_LIVE_PROJECT_EXPORT',
         chats,
@@ -2281,6 +2387,7 @@
       });
       if (!response?.ok) throw new Error(response?.error || 'PROJECT_LIVE_START_FAILED');
       handedOff = true;
+      runtime.liveBatch = true;
       setStatus(`Project 1/${chats.length}: opening chat…`);
       log(`project live worker accepted chats=${chats.length}`);
       // The background worker now navigates THIS tab through each chat. This page
@@ -2302,7 +2409,9 @@
 
   function applyLiveProjectProgress(message = {}) {
     runtime.exporting = true;
-    runtime.stop = false;
+    runtime.liveBatch = true;
+    revealLiveExport();
+    if (runtime.stop) { setStatus('Stopping…'); return { ok: true, version: VERSION }; }
     runtime.metrics.projectName = message.projectName || runtime.metrics.projectName;
     runtime.metrics.projectChatsDiscovered = Number(message.total || runtime.metrics.projectChatsDiscovered || 0);
     runtime.metrics.projectChatsCompleted = Number(message.completed || 0);
@@ -2313,7 +2422,9 @@
     const idx = Number(message.index || 0);
     const total = Number(message.total || 0);
     const title = message.titleHint || message.chatTitle || 'chat';
+    runtime.batchContext = `Project ${idx}/${total}`;
     if (message.phase === 'done') setStatus(`Project ${idx}/${total}: ${title} exported`);
+    else if (message.phase === 'error') setStatus(`Project ${idx}/${total}: ${title} failed`);
     else setStatus(`Project ${idx}/${total}: exporting ${title}…`);
     log(`project live ${message.phase || 'progress'} ${idx}/${total} ${message.url || ''}`);
     render();
@@ -2322,7 +2433,9 @@
 
   async function finalizeLiveProjectExport(message = {}) {
     runtime.exporting = true;
-    runtime.stop = false;
+    runtime.liveBatch = true;
+    revealLiveExport();
+    runtime.batchContext = '';
     resetMetrics('project-full');
     const batchIndex = Math.max(1, Number(message.batchIndex || 1));
     const totalBatches = Math.max(1, Number(message.totalBatches || 1));
@@ -2345,7 +2458,7 @@
     (Array.isArray(message.logLines) ? message.logLines : []).forEach((line) => log(`worker ${line}`));
 
     try {
-      if (message.cancelled) throw new Error('STOPPED_BY_USER');
+      if (message.cancelled || runtime.stop) throw new Error('STOPPED_BY_USER');
       if (message.error && !results.length) throw new Error(message.error);
       if (!results.length) throw new Error('NO_PROJECT_CHATS_EXPORTED');
       setStatus('Building project ZIP…');
@@ -2412,6 +2525,7 @@
       });
 
       for (let i = 0; state.exportUploadedFiles && i < attachmentRefs.length; i += 1) {
+        if (runtime.stop) throw new Error('STOPPED_BY_USER');
         const attachment = attachmentRefs[i];
         const attachmentRoot = attachmentRootFromMarkdownFilename(
           attachment.markdownFilename || `${attachment.chatTitle || 'chat'}.md`
@@ -2439,6 +2553,7 @@
       }
 
       for (let i = 0; state.exportDownloadedFiles && i < downloadRefs.length; i += 1) {
+        if (runtime.stop) throw new Error('STOPPED_BY_USER');
         const entry = downloadRefs[i];
         const root = attachmentRootFromMarkdownFilename(
           entry.markdownFilename || `${entry.chatTitle || 'chat'}.md`
@@ -2468,6 +2583,7 @@
         }
       }
 
+      if (runtime.stop) throw new Error('STOPPED_BY_USER');
       const zipBytes = makeStoredZip(files);
       runtime.metrics.projectZipBytes = zipBytes.length;
       log(`project zip files=${files.length} uploads=${runtime.metrics.projectAttachmentsDownloaded}/${runtime.metrics.projectAttachmentsFound} uploadFailed=${runtime.metrics.projectAttachmentsFailed} downloads=${runtime.metrics.projectDownloadsDownloaded}/${runtime.metrics.projectDownloadsFound} downloadFailed=${runtime.metrics.projectDownloadsFailed} bytes=${zipBytes.length} failedChats=${failures.length}`);
@@ -2505,6 +2621,8 @@
       return { ok: false, error: String(error.message || error), version: VERSION };
     } finally {
       runtime.exporting = Boolean(batchSaved && continueExport);
+      runtime.liveBatch = runtime.exporting;
+      runtime.batchContext = '';
       runtime.stop = false;
       render();
     }
@@ -2512,7 +2630,9 @@
 
   function applyLiveAllChatProgress(message = {}) {
     runtime.exporting = true;
-    runtime.stop = false;
+    runtime.liveBatch = true;
+    revealLiveExport();
+    if (runtime.stop) { setStatus('Stopping…'); return { ok: true, version: VERSION }; }
     runtime.metrics.projectName = 'ALL Chats';
     runtime.metrics.projectChatsDiscovered = Number(message.total || runtime.metrics.projectChatsDiscovered || 0);
     runtime.metrics.projectChatsCompleted = Number(message.completed || 0);
@@ -2522,7 +2642,9 @@
     runtime.metrics.projectAgentMessages = Number(message.agentMessages || 0);
     const idx = Number(message.index || 0), total = Number(message.total || 0);
     const title = message.titleHint || message.chatTitle || 'chat';
+    runtime.batchContext = `ALL ${idx}/${total}`;
     if (message.phase === 'done') setStatus(`ALL ${idx}/${total}: ${title} exported`);
+    else if (message.phase === 'error') setStatus(`ALL ${idx}/${total}: ${title} failed`);
     else setStatus(`ALL ${idx}/${total}: exporting ${title}…`);
     log(`all-chat live ${message.phase || 'progress'} ${idx}/${total} ${message.url || ''}`);
     render();
@@ -2531,7 +2653,9 @@
 
   async function finalizeLiveAllChatExport(message = {}) {
     runtime.exporting = true;
-    runtime.stop = false;
+    runtime.liveBatch = true;
+    revealLiveExport();
+    runtime.batchContext = '';
     resetMetrics('all-full-chat');
     let batchSaved = false;
     let continueExport = false;
@@ -2550,7 +2674,7 @@
     runtime.metrics.filename = zipFilename;
     (Array.isArray(message.logLines) ? message.logLines : []).forEach((line) => log(`worker ${line}`));
     try {
-      if (message.cancelled) throw new Error('STOPPED_BY_USER');
+      if (message.cancelled || runtime.stop) throw new Error('STOPPED_BY_USER');
       if (message.error && !results.length) throw new Error(message.error);
       if (!results.length) throw new Error('NO_ACCOUNT_CHATS_EXPORTED');
       setStatus('Building ALL chat ZIP…');
@@ -2583,6 +2707,7 @@
       runtime.metrics.projectDownloadsFound = downloadRefs.length;
       const usedAttachmentPaths = new Map(), usedDownloadPaths = new Map();
       for (let i = 0; state.exportUploadedFiles && i < attachmentRefs.length; i++) {
+        if (runtime.stop) throw new Error('STOPPED_BY_USER');
         const a = attachmentRefs[i], root = attachmentRootFromMarkdownFilename(a.markdownFilename), fileName = safeZipAttachmentName(a.name);
         const zipPath = uniqueZipAttachmentPath(`${root}/Upload/${fileName}`, usedAttachmentPaths);
         if (!a.url && !a.fileId) { runtime.metrics.projectAttachmentsFailed++; log(`all-chat upload skip ${a.name} no-download-reference`); continue; }
@@ -2590,12 +2715,14 @@
         catch (e) { runtime.metrics.projectAttachmentsFailed++; log(`all-chat upload error ${a.name} ${e?.message || e}`); }
       }
       for (let i = 0; state.exportDownloadedFiles && i < downloadRefs.length; i++) {
+        if (runtime.stop) throw new Error('STOPPED_BY_USER');
         const e = downloadRefs[i], root = attachmentRootFromMarkdownFilename(e.markdownFilename), fileName = safeZipAttachmentName(e.name);
         const zipPath = uniqueZipAttachmentPath(`${root}/Download/${fileName}`, usedDownloadPaths);
         if (!e.url) { runtime.metrics.projectDownloadsFailed++; continue; }
         try { setStatus(`Download ${i + 1}/${downloadRefs.length}: ${e.name}`); const d = validateDownloadedFilePayload(e.name, await fetchDownloadFileBytes(e.url, e)); files.push({name:zipPath,content:d.bytes}); runtime.metrics.projectDownloadsDownloaded++; }
         catch (err) { runtime.metrics.projectDownloadsFailed++; log(`all-chat download error ${e.name} ${err?.message || err}`); }
       }
+      if (runtime.stop) throw new Error('STOPPED_BY_USER');
       const zipBytes = makeStoredZip(files);
       runtime.metrics.projectZipBytes = zipBytes.length;
       await saveBatchZipToDownloads(zipFilename, zipBytes, 'all-chat', '', message.accountName || '', message.browserName || '');
@@ -2632,18 +2759,27 @@
       return { ok: false, error: String(error.message || error), version: VERSION };
     } finally {
       runtime.exporting = Boolean(batchSaved && continueExport);
+      runtime.liveBatch = runtime.exporting;
+      runtime.batchContext = '';
       runtime.stop = false;
       render();
     }
   }
 
   async function exportChatDataForProject(message = {}) {
-    runtime.stop = false;
+    if (message.liveProject) {
+      runtime.exporting = true;
+      runtime.liveBatch = true;
+      revealLiveExport();
+      if (runtime.stop) throw new Error('STOPPED_BY_USER');
+      runtime.batchContext = `${message.projectName === 'ALL Chats' ? 'ALL' : 'Project'} ${message.index || 1}/${message.total || '?'}`;
+    } else runtime.stop = false;
     runtime.clickedExpandKeys = new Set();
     resetMetrics('project-chat');
     const started = Date.now();
     const deadline = Date.now() + Math.max(4000, Math.min(30000, Number(message.readyTimeoutMs) || 15000));
     while (Date.now() < deadline) {
+      if (runtime.stop) throw new Error('STOPPED_BY_USER');
       if (getContainers().length > 0) break;
       await sleep(250);
     }
@@ -2744,7 +2880,7 @@
   function buildDevLogSnapshot() {
     const folder = runtime.folderHandle ? runtime.folderHandle.name : 'not set';
     return [
-      `ChatGPT Export @NoXoZ.be - v${VERSION} ${PATCH}`,
+      `ChatGPT Export @NoXoZ.be - v${VERSION}`,
       'DEVELOPER LOG EXPORT',
       `exportedAt=${new Date().toISOString()}`,
       `url=${location.href}`,
@@ -2803,6 +2939,39 @@
       'RUNTIME LOG',
       ...runtime.logs
     ].join('\n');
+  }
+
+  function clearDevLog() {
+    runtime.logs.length = 0;
+    setStatus('Developer log cleared');
+    render();
+  }
+
+  async function copyDevLog() {
+    const content = buildDevLogSnapshot();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(content);
+      } else {
+        const textArea = document.createElement('textarea');
+        textArea.value = content;
+        textArea.setAttribute('readonly', '');
+        textArea.style.position = 'fixed';
+        textArea.style.opacity = '0';
+        document.documentElement.appendChild(textArea);
+        textArea.select();
+        const copied = document.execCommand('copy');
+        textArea.remove();
+        if (!copied) throw new Error('copy command rejected');
+      }
+      log('developer log copied to clipboard');
+      setStatus('Developer log copied');
+      render();
+    } catch (error) {
+      log(`developer log copy error ${error?.message || error}`);
+      setStatus(`Log copy error: ${error?.message || error}`);
+      render();
+    }
   }
 
   function exportDevLog() {
@@ -3005,6 +3174,123 @@
     return true;
   }
 
+  function firstMetadataString(value, keys) {
+    if (!value || typeof value !== 'object') return '';
+    const wanted = new Set((Array.isArray(keys) ? keys : []).map((key) => String(key).toLowerCase()));
+    return deepStringByKeys(value, wanted).trim();
+  }
+
+  function normalizeModelDisplayName(rawValue) {
+    let raw = String(rawValue || '').trim();
+    if (!raw) return '';
+
+    raw = raw.replace(/^model[:\s_-]*/i, '').trim();
+    const lower = raw.toLowerCase();
+
+    // Keep model families human-readable without hard-coding a closed list.
+    // This supports current and future GPT/Work model slugs while preserving
+    // meaningful suffixes such as Sol, Astra, Luna, Pro, Mini, etc.
+    if (/^gpt[-_. ]/i.test(raw)) {
+      let remainder = raw.replace(/^gpt[-_. ]*/i, '');
+      remainder = remainder.replace(/^(\d+)[-_](\d+)(?=$|[-_\s])/, '$1.$2');
+      const parts = remainder.split(/[-_\s]+/).filter(Boolean);
+      if (!parts.length) return 'GPT';
+      const version = parts.shift();
+      const suffix = parts.map((part) => {
+        const p = String(part).toLowerCase();
+        if (/^\d+$/.test(p)) return p;
+        if (p === 'xhigh') return 'Extra High';
+        if (p === 'xh') return 'Extra High';
+        return p.charAt(0).toUpperCase() + p.slice(1);
+      }).join(' ');
+      return `GPT-${version}${suffix ? ` ${suffix}` : ''}`;
+    }
+
+    if (/^o\d/i.test(raw)) {
+      return raw.replace(/_/g, '-');
+    }
+
+    return raw.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function normalizeModelEffort(rawValue) {
+    const raw = String(rawValue || '').trim();
+    if (!raw) return '';
+    const key = raw.toLowerCase().replace(/[\s-]+/g, '_');
+    const map = {
+      instant: 'Instant',
+      none: 'Instant',
+      minimal: 'Minimal',
+      low: 'Low',
+      medium: 'Medium',
+      high: 'High',
+      xhigh: 'Extra High',
+      extra_high: 'Extra High',
+      extra_high_reasoning: 'Extra High',
+      max: 'Extra High'
+    };
+    return map[key] || raw.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
+  }
+
+  function apiMessageModelInfo(message) {
+    if (!message || typeof message !== 'object') return null;
+    const metadata = message.metadata && typeof message.metadata === 'object' ? message.metadata : {};
+
+    const rawModel = firstMetadataString(metadata, [
+      'model_slug', 'requested_model_slug', 'default_model_slug',
+      'model_name', 'model_id', 'requested_model', 'model'
+    ]) || firstMetadataString(message, [
+      'model_slug', 'requested_model_slug', 'model_name', 'model_id'
+    ]);
+    if (!rawModel) return null;
+
+    const rawEffort = firstMetadataString(metadata, [
+      'reasoning_effort', 'thinking_effort', 'reasoning_level',
+      'thinking_level', 'effort'
+    ]);
+    const rawMode = firstMetadataString(metadata, [
+      'model_mode', 'product_mode', 'chat_mode'
+    ]);
+
+    const model = normalizeModelDisplayName(rawModel);
+    const effort = normalizeModelEffort(rawEffort);
+    const mode = String(rawMode || '').trim();
+
+    const extras = [];
+    if (mode && !model.toLowerCase().includes(mode.toLowerCase())) extras.push(normalizeModelDisplayName(mode));
+    if (effort && !model.toLowerCase().includes(effort.toLowerCase())) extras.push(effort);
+
+    const label = [model, ...extras].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    if (!label) return null;
+    return { rawModel, rawEffort, rawMode, label };
+  }
+
+  function modelUsageTransitions(messages) {
+    const transitions = [];
+    let lastKey = '';
+    let lastUserMessageNumber = 1;
+
+    (Array.isArray(messages) ? messages : []).forEach((message, index) => {
+      const messageNumber = index + 1;
+      if (message?.role === 'User') lastUserMessageNumber = messageNumber;
+
+      const info = message?.modelInfo;
+      const label = String(info?.label || '').trim();
+      if (!label) return;
+
+      const key = label.toLowerCase();
+      if (key === lastKey) return;
+      lastKey = key;
+
+      transitions.push({
+        label,
+        messageNumber: message?.role === 'User' ? messageNumber : lastUserMessageNumber
+      });
+    });
+
+    return transitions;
+  }
+
   function apiContentPartToMarkdown(part) {
     if (part == null) return '';
     if (typeof part === 'string') return part;
@@ -3097,6 +3383,7 @@
         text,
         index: out.length + 1,
         order: index,
+        modelInfo: apiMessageModelInfo(message),
         uploads: [],
         downloads: []
       });
@@ -4275,6 +4562,34 @@
     return messages;
   }
 
+  // Only explicit Markdown download links from visible assistant prose qualify.
+  // Do not turn terminal output, code examples or bare paths into file requests.
+  function explicitSandboxDownloadLinks(text) {
+    const links = [];
+    let fence = null;
+    const visibleLines = [];
+    for (const line of String(text || '').split(/\r?\n/)) {
+      const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if (fence) {
+        if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
+        visibleLines.push('');
+        continue;
+      }
+      if (marker) { fence = marker[1]; visibleLines.push(''); continue; }
+      if (/^(?: {4}|\t)/.test(line)) { visibleLines.push(''); continue; }
+      visibleLines.push(line);
+    }
+    const prose = visibleLines.join('\n').replace(/(`+)([\s\S]*?)\1(?!`)/g, '');
+    const pattern = /(?<![!\\])\[(?:\\.|[^\]\\\n])+\]\(\s*(?:<(sandbox:\/mnt\/data\/[^<>\n]+)>|(sandbox:\/mnt\/data\/(?:[^()\s<>]|\([^()\n]*\))+))(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/gi;
+    for (const match of prose.matchAll(pattern)) {
+      const raw = match[1] || match[2];
+      const path = normalizeSandboxPath(raw);
+      const name = downloadFilenameFromHref(raw);
+      if (path && name && /\.[a-z0-9]{1,12}$/i.test(name)) links.push({ name, sandboxPath: path });
+    }
+    return links;
+  }
+
   function collectConversationApiDownloadEntries(data, conversationId = '', projectId = '') {
     const mapping = data?.mapping || {};
     const out = [];
@@ -4292,9 +4607,7 @@
 
       const messageId = String(msg?.id || key || '').trim();
       const msgProjectId = String(pid || msg?.metadata?.gizmo_id || msg?.metadata?.conversation_template_id || '').trim();
-      // Do not scan the full assistant message text here. Code blocks and
-      // terminal commands often contain /mnt/data paths that are not offered
-      // downloads. Only structured API references are accepted below.
+      // Structured references remain the primary source; explicit links are added below.
 
       const inspectRef = (ref) => {
         if (!ref || typeof ref !== 'object') return;
@@ -4373,6 +4686,21 @@
         inspectRef(part.image_asset_pointer);
       });
     });
+
+    // Use the visible conversation branch and the actual link-bearing message ID.
+    // Some generated files have no structured content reference at all.
+    for (const msg of apiConversationMessageObjects(data)) {
+      if (apiMessageRole(msg) !== 'Assistant' || !apiMessageIsUserVisible(msg, 'Assistant')) continue;
+      const messageId = String(msg?.id || '').trim();
+      if (!messageId || !cid) continue;
+      const msgProjectId = String(pid || msg?.metadata?.gizmo_id || msg?.metadata?.conversation_template_id || '').trim();
+      for (const link of explicitSandboxDownloadLinks(apiMessageText(msg))) {
+        if (out.some(entry => entry.conversationId === cid && entry.messageId === messageId && entry.sandboxPath === link.sandboxPath)) continue;
+        addApiDownloadCandidate(out, seen, {
+          ...link, conversationId: cid, projectId: msgProjectId, messageId
+        });
+      }
+    }
 
     return out;
   }
@@ -5449,7 +5777,7 @@
       if (!text || isActionOrAccessibilityLink(el, text, href)) return;
 
       let pathMatch = false;
-      if (basePath) pathMatch = path === basePath || path.startsWith(`${basePath}/`);
+      if (basePath) pathMatch = sameProjectPath(path, basePath);
       else pathMatch = activeScore(el) > 0;
       if (!pathMatch) return;
 
@@ -5583,6 +5911,15 @@
       const name = cleanUploadedFilename(entry?.name || '');
       if (name) headerLines.push(`   - ${name}`);
     });
+
+    const modelTransitions = modelUsageTransitions(messages);
+    if (modelTransitions.length === 1) {
+      const entry = modelTransitions[0];
+      headerLines.push('', `Model used: ${entry.label} (mess ${entry.messageNumber})`);
+    } else if (modelTransitions.length > 1) {
+      headerLines.push('', 'Models used:');
+      modelTransitions.forEach((entry) => headerLines.push(`- ${entry.label} (mess ${entry.messageNumber})`));
+    }
 
     return [...headerLines, '', '---', '', ...messages.flatMap((m, i) => [`## ${i + 1}. ${m.role}`, '', m.text, '', '---', ''])].join('\n').replace(/\n{4,}/g, '\n\n\n').trim() + '\n';
   }
@@ -5738,103 +6075,33 @@
 
   function reloadExt() {
     try {
-      chrome.storage.local.set({ 'cgx.refreshAfterReload': true }, () => chrome.runtime.sendMessage({ type: 'CGX_RELOAD_EXTENSION' }));
+      saveCurrentPosition();
+      saveCurrentSize();
+      const restore = { mode: logicalUiMode(), visible: true };
+      chrome.storage.local.set({
+        'cgx.refreshAfterReload': true,
+        [UI_RESTORE_ONCE_KEY]: restore,
+        [STORAGE_KEY]: state
+      }, () => chrome.runtime.sendMessage({ type: 'CGX_RELOAD_EXTENSION' }));
       setStatus('Reloading…');
     } catch (error) { setStatus(`Reload failed: ${error.message}`); }
   }
 
 
-  function installResize() {
-    document.addEventListener('pointerdown', (e) => {
-      if (!widget || state.mode !== 'maxi' || !widget.contains(e.target) || e.button !== 0) return;
-      const handle = e.target.closest('[data-resize]');
-      if (!handle) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const r = widget.getBoundingClientRect();
-      resizeDrag = {
-        dir: handle.dataset.resize || 'se',
-        x: e.clientX,
-        y: e.clientY,
-        left: r.left,
-        top: r.top,
-        width: r.width,
-        height: r.height,
-        moved: false
-      };
-      try { widget.setPointerCapture(e.pointerId); } catch { /* ignored */ }
-    }, true);
-
-    document.addEventListener('pointermove', (e) => {
-      if (!resizeDrag || !widget) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const dx = e.clientX - resizeDrag.x;
-      const dy = e.clientY - resizeDrag.y;
-      const dir = resizeDrag.dir;
-      if (Math.abs(dx) + Math.abs(dy) > 2) resizeDrag.moved = true;
-      if (!resizeDrag.moved) return;
-
-      let left = resizeDrag.left;
-      let top = resizeDrag.top;
-      let width = resizeDrag.width;
-      let height = resizeDrag.height;
-
-      if (dir.includes('e')) width = resizeDrag.width + dx;
-      if (dir.includes('s')) height = resizeDrag.height + dy;
-      if (dir.includes('w')) width = resizeDrag.width - dx;
-      if (dir.includes('n')) height = resizeDrag.height - dy;
-
-      const clamped = clampWidgetSize({ width, height });
-      width = clamped.width;
-      height = clamped.height;
-      if (dir.includes('w')) left = resizeDrag.left + resizeDrag.width - width;
-      if (dir.includes('n')) top = resizeDrag.top + resizeDrag.height - height;
-
-      applyResizeBox(left, top, width, height);
-    }, true);
-
-    document.addEventListener('pointerup', async () => {
-      if (!resizeDrag) return;
-      const moved = resizeDrag.moved;
-      resizeDrag = null;
-      if (moved) { suppressClickUntil = now() + 180; saveCurrentPosition(); saveCurrentSize(); await saveState(); }
-    }, true);
-
-    document.addEventListener('pointercancel', async () => {
-      if (!resizeDrag) return;
-      resizeDrag = null;
-      saveCurrentSize();
-      await saveState();
-    }, true);
-  }
-
-  function installDrag() {
-    document.addEventListener('pointerdown', (e) => {
-      if (!widget || !widget.contains(e.target) || e.button !== 0 || resizeDrag) return;
-      if (e.target.closest('[data-resize]')) return;
-      if (e.target.closest('button, input, textarea, select, a')) return;
-      if (!e.target.closest('[data-drag="true"], .cgx-title, .cgx-status, .cgx-button-shell')) return;
-      const r = widget.getBoundingClientRect();
-      drag = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false };
-      try { widget.setPointerCapture(e.pointerId); } catch { /* ignored */ }
-    }, true);
-    document.addEventListener('pointermove', (e) => {
-      if (!drag || !widget) return;
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-      if (!drag.moved) return;
-      applyPosition({ left: drag.left + dx, top: drag.top + dy });
-    }, true);
-    document.addEventListener('pointerup', async () => {
-      if (!drag) return;
-      const moved = drag.moved;
-      drag = null;
-      if (moved) { suppressClickUntil = now() + 180; saveCurrentPosition(); await saveState(); }
-    }, true);
+  function installGeometry() {
+    UI.installGeometry(widget, {
+      mode: logicalUiMode, clampSize: clampWidgetSize, applyResizeBox, applyPosition,
+      saveCurrentPosition, saveCurrentSize, saveState,
+      suppressClick: () => { suppressClickUntil = now() + 180; },
+      setSplit: (value) => { state.developerSplit = value; }
+    });
   }
 
   async function iconToggle() {
+    if (runtime.exporting && (state.projectFullUi || state.allFullUi || runtime.liveBatch)) {
+      revealLiveExport();
+      return;
+    }
     if (state.visible) {
       saveCurrentPosition();
       saveCurrentSize();
@@ -5843,16 +6110,14 @@
       render();
       return;
     }
-    state.visible = true;
-    if (!['button', 'mini', 'maxi'].includes(state.mode)) state.mode = 'mini';
+    UI.openRemembered(state, tabVisibility()?.mode);
     render();
     applyStoredOrDefaultPosition();
     await saveState();
   }
 
   async function showWidget() {
-    state.visible = true;
-    if (!['button', 'mini', 'maxi'].includes(state.mode)) state.mode = 'mini';
+    UI.openRemembered(state, tabVisibility()?.mode);
     render();
     applyStoredOrDefaultPosition();
     await saveState();
@@ -5912,17 +6177,45 @@
 
   async function init() {
     await loadState();
+    const tabUi = tabVisibility();
+    let live = null;
+    try { live = (await runtimeMessage({ type: 'CGX_GET_LIVE_EXPORT_UI' }))?.live || null; }
+    catch { /* progress messages can also restore the UI */ }
+    const restoreData = await storageGet([UI_RESTORE_ONCE_KEY]);
+    const restore = restoreData?.[UI_RESTORE_ONCE_KEY] || null;
+    if (restore) {
+      try { chrome.storage.local.remove([UI_RESTORE_ONCE_KEY]); } catch { /* best effort */ }
+      applyLogicalUiMode(restore.mode || 'mini');
+      state.visible = true;
+    } else {
+      state.visible = UI ? UI.shouldRestoreVisibility(state.alwaysVisible, tabUi?.visible, Boolean(live)) : Boolean(live || (state.alwaysVisible && tabUi?.visible));
+      if (tabUi?.mode) applyLogicalUiMode(tabUi.mode);
+    }
+    if (live) {
+      state.visible = true;
+      runtime.exporting = true;
+      runtime.liveBatch = true;
+      runtime.stop = Boolean(live.cancelled);
+      runtime.metrics.projectName = live.projectName || 'ALL Chats';
+      runtime.metrics.projectChatsDiscovered = Number(live.total || 0);
+      runtime.metrics.projectChatsCompleted = Number(live.completed || 0);
+      runtime.metrics.projectChatsFailed = Number(live.failed || 0);
+      runtime.status = live.cancelled ? 'Stopping…' : live.status;
+      (live.logLines || []).forEach((line) => log(`worker ${line}`));
+    }
     const old = document.getElementById(WIDGET_ID);
     if (old) old.remove();
     widget = document.createElement('div');
     widget.id = WIDGET_ID;
+    widget.setAttribute('data-noxoz-ui', '');
     document.documentElement.appendChild(widget);
-    if (!['button', 'mini', 'maxi'].includes(state.mode)) state.mode = 'mini';
-    if (typeof state.visible !== 'boolean') state.visible = true;
+    if (!['button', 'mini', 'maxi'].includes(state.mode)) applyLogicalUiMode('mini');
     render();
-    applyStoredOrDefaultPosition();
-    installResize();
-    installDrag();
+    if (state.visible) {
+      applyModeSize();
+      applyStoredOrDefaultPosition();
+    }
+    installGeometry();
     await saveState();
   }
 

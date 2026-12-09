@@ -1,12 +1,23 @@
 /*
+ * Release metadata
+ * Project: ChatGPT Export
+ * Author: Bruno DELNOZ / @NoXoZ.be
+ * Contact: bruno.delnoz@protonmail.com
+ * Date / Time: 2026-12-02 17:25 +0100
+ * CHANGELOG (from v7.0.5 packaging revision):
+ * v7.0.6 - 2026-12-02 17:25 +0100 - Bruno DELNOZ / @NoXoZ.be
+ * - Synchronize release identification; runtime behavior unchanged.
+ * v7.0.5 - 2026-12-02 17:12 +0100 - Bruno DELNOZ / @NoXoZ.be
+ * - Updated release identity and packaging; export logic unchanged.
+ */
+/*
  * ChatGPT Export - background.js
- * Version: v7.0.0
- * Patch: p26
+ * Version: v7.0.6
  * Developer: @NoXoZ.be
  */
 'use strict';
 
-const VERSION = '7.0.0';
+const VERSION = '7.0.6';
 
 function safeFilenameBase(value) {
   return String(value || 'ChatGPT Account')
@@ -317,9 +328,10 @@ function bytesToBase64(bytes) {
 }
 
 async function inject(tabId) {
-  await chrome.scripting.insertCSS({ target: { tabId }, files: ['export-style.css'] });
+  await chrome.scripting.insertCSS({ target: { tabId }, files: ['ui/generic-ui.css', 'export-style.css'] });
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['ui/generic-ui-config.js'] });
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['ui/generic-ui.js'] });
   await chrome.scripting.executeScript({ target: { tabId }, files: ['content-export.js'] });
-  await chrome.scripting.executeScript({ target: { tabId }, files: ['donate-mini.js'] });
 }
 
 async function send(tabId, message) {
@@ -404,6 +416,19 @@ function statsFromResults(results) {
   }, { totalMessages: 0, userMessages: 0, agentMessages: 0 });
 }
 
+function liveExportUiSnapshot(job, kind) {
+  const total = job.chats.length;
+  const index = job.uiIndex || Math.min(total, Number(job.batchStart || 0) + 1);
+  const label = kind === 'project' ? 'Project' : 'ALL';
+  return {
+    projectName: kind === 'project' ? job.projectName : 'ALL Chats',
+    total, completed: job.results?.length || 0,
+    failed: job.failures?.length || 0, cancelled: Boolean(job.cancelled),
+    status: job.uiFinalizing || job.awaitingAck ? `${label}: preparing ZIP…` : `${label} ${index}/${total}: ${job.uiTitle || 'opening chat'}…`,
+    logLines: job.logLines.slice(-80)
+  };
+}
+
 async function sendProgress(job, extra = {}) {
   const stats = statsFromResults(job.results);
   const payload = Object.assign({
@@ -477,6 +502,9 @@ async function runLiveProjectExport(job) {
       const i = batchStart + j;
       const chat = batchChats[j];
       const titleHint = String(chat?.titleHint || `chat ${i + 1}`);
+      job.uiIndex = i + 1;
+      job.uiTitle = titleHint;
+      job.uiFinalizing = false;
       job.logLines.push(`chat start ${i + 1}/${job.chats.length} batch=${batchIndex}/${totalBatches} ${chat.url}`);
       try {
         await navigateTab(job.tabId, chat.url, job.timeoutSeconds);
@@ -522,9 +550,11 @@ async function runLiveProjectExport(job) {
 
     if (job.cancelled) throw new Error('STOPPED_BY_USER');
 
+    job.uiFinalizing = true;
     let returnError = '';
     try { await navigateTab(job.tabId, job.returnUrl, job.timeoutSeconds); }
     catch (error) { returnError = String(error?.message || error); }
+    if (job.cancelled) throw new Error('STOPPED_BY_USER');
 
     const projectBrowser = underscoreToken(job.browserName || 'Browser', 'Browser');
     const projectAccount = underscoreToken(job.accountName || 'ChatGPT Account', 'ChatGPT_Account');
@@ -657,6 +687,9 @@ async function runLiveAllChatExport(job) {
       const globalIndex = batchStart + j + 1;
       const chat = batchChats[j];
       const titleHint = String(chat?.titleHint || `chat ${globalIndex}`);
+      job.uiIndex = globalIndex;
+      job.uiTitle = titleHint;
+      job.uiFinalizing = false;
       try {
         await navigateTab(job.tabId, chat.url, job.timeoutSeconds);
         if (job.cancelled) break;
@@ -700,9 +733,11 @@ async function runLiveAllChatExport(job) {
 
     if (job.cancelled) throw new Error('STOPPED_BY_USER');
 
+    job.uiFinalizing = true;
     let returnError = '';
     try { await navigateTab(job.tabId, job.returnUrl, job.timeoutSeconds); }
     catch (error) { returnError = String(error?.message || error); }
+    if (job.cancelled) throw new Error('STOPPED_BY_USER');
 
     const allBrowser = underscoreToken(job.browserName || 'Browser', 'Browser');
     const allAccount = underscoreToken(job.accountName || 'ChatGPT Account', 'ChatGPT_Account');
@@ -820,6 +855,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: true, ...result, version: VERSION });
     })().catch((error) => sendResponse({ ok: false, error: String(error?.message || error), version: VERSION }));
     return true;
+  }
+
+  if (message.type === 'CGX_GET_LIVE_EXPORT_UI') {
+    const tabId = sender?.tab?.id;
+    const project = liveProjectJobs.get(tabId);
+    const all = liveAllChatJobs.get(tabId);
+    sendResponse({ ok: true, live: project ? liveExportUiSnapshot(project, 'project') : all ? liveExportUiSnapshot(all, 'all-chat') : null, version: VERSION });
+    return false;
   }
 
   if (message.type === 'CGX_START_LIVE_ALL_CHAT_EXPORT') {

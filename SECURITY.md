@@ -1,4 +1,15 @@
-# Security — ChatGPT Export by NoXoZ.be v7.0.0
+<!--
+DOCUMENT INFORMATION
+Document Name: SECURITY.md
+Author: Bruno DELNOZ / @NoXoZ.be
+Email: bruno.delnoz@protonmail.com
+Version: v7.0.6
+Date / Time: 2026-12-02 17:25 +0100
+Project: ChatGPT Export
+Short description: Existing project documentation preserved and synchronized to the current release.
+-->
+
+# Security — ChatGPT Export by NoXoZ.be v7.0.6
 
 > Independent project. Not affiliated with, endorsed by, sponsored by, or officially connected to OpenAI.
 > Author: Bruno DELNOZ / @NoXoZ.be
@@ -29,3 +40,7 @@ Exported chats and bundled files can contain confidential information. Generated
 Any vulnerability should be reported directly to the author:
 
 **Bruno DELNOZ** — bruno.delnoz@protonmail.com
+
+## Clipboard permission
+
+The `clipboardWrite` permission enables the optional current-chat FULL Markdown copy after an asynchronous ZIP export. The extension does not request `clipboardRead` for this feature. The copy option defaults to ON; disable it when exporting sensitive content on a shared system or one with clipboard history/sync enabled. A clipboard error is reported independently of the ZIP save.

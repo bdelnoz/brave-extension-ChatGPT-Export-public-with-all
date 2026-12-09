@@ -1,4 +1,15 @@
-# Support ChatGPT Export by NoXoZ.be v7.0.0
+<!--
+DOCUMENT INFORMATION
+Document Name: DONATE.md
+Author: Bruno DELNOZ / @NoXoZ.be
+Email: bruno.delnoz@protonmail.com
+Version: v7.0.6
+Date / Time: 2026-12-02 17:25 +0100
+Project: ChatGPT Export
+Short description: Existing project documentation preserved and synchronized to the current release.
+-->
+
+# Support ChatGPT Export by NoXoZ.be v7.0.6
 
 ChatGPT Export is developed and maintained as a **free** browser extension.
 

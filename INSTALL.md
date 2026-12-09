@@ -1,4 +1,15 @@
-# Installation — ChatGPT Export by NoXoZ.be v7.0.0
+<!--
+DOCUMENT INFORMATION
+Document Name: INSTALL.md
+Author: Bruno DELNOZ / @NoXoZ.be
+Email: bruno.delnoz@protonmail.com
+Version: v7.0.6
+Date / Time: 2026-12-02 17:25 +0100
+Project: ChatGPT Export
+Short description: Existing project documentation preserved and synchronized to the current release.
+-->
+
+# Installation — ChatGPT Export by NoXoZ.be v7.0.6
 
 > Independent project. Not affiliated with, endorsed by, sponsored by, or officially connected to OpenAI.
 > Author: Bruno DELNOZ / @NoXoZ.be
@@ -46,3 +57,7 @@ icons/
 | Nothing gets exported | Reload the ChatGPT page after installation |
 | Incomplete export on a large account | Lower `#inZip` to reduce batch size |
 | Expected file is missing | See `SECURITY.md` — download validation |
+
+## Current runtime integration
+
+Load `manifest.json` from the extracted runtime root. The manifest loads `ui/generic-ui-config.js`, `ui/generic-ui.js`, `content-export.js`, `ui/generic-ui.css` and `export-style.css`. `offscreen.html` and `offscreen.js` are runtime resources. `donate-mini.js` is retained only for legacy compatibility. The immutable UI source ZIP is not loaded by the browser.

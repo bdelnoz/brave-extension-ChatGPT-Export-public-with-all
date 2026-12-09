@@ -1,0 +1,145 @@
+/* NoXoZ Generic UI shell - shared navigation/placement styling. */
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-nav{display:flex;align-items:center;gap:4px;margin-left:auto}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-arrow{appearance:none;border:0!important;background:transparent!important;color:#dbeafe!important;min-width:16px!important;width:16px!important;height:18px!important;padding:0!important;border-radius:0!important;font-size:15px!important;font-weight:1000!important;line-height:16px!important;cursor:pointer}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-arrow:hover{color:#fff!important;background:rgba(96,165,250,.16)!important}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-arrow:disabled{opacity:.22;cursor:default;background:transparent!important}
+:is(#cgx-widget,[data-noxoz-ui]).cgx-mode-button{padding:3px!important;width:auto!important;min-width:30px!important}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-button-shell{display:flex!important;align-items:center!important;gap:3px!important}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-button-exp{width:34px!important;height:26px!important;border-radius:5px!important;font-size:9px!important}
+:is(#cgx-widget,[data-noxoz-ui]).cgx-mode-button .noxoz-ui-arrow{width:14px!important;min-width:14px!important;height:24px!important}
+
+
+/* Generic shell: host supplies palette via its own stylesheet. */
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-nav-stack{display:flex;flex-direction:column;align-items:flex-end;gap:1px;flex:none;margin-left:auto}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-vis{appearance:none;box-sizing:border-box;flex:none;width:auto;height:auto;min-width:0;min-height:0;margin:0 3px 0 2px;padding:0 2px;border:1px solid var(--noxoz-button-border,rgba(255,255,255,.18));border-radius:4px;color:#392020;font:600 10px/12px system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-vis.off{background:#e9a5a5;color:#392020}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-vis.on{background:#a8d5b5;color:#20392a}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-vis:focus-visible{outline:1px solid currentColor;outline-offset:1px}
+:is(#cgx-widget,[data-noxoz-ui]).cgx-mode-mini .noxoz-ui-vis,:is(#cgx-widget,[data-noxoz-ui]).cgx-mode-button .noxoz-ui-vis{font-size:9px;line-height:10px;padding:0 2px;border-radius:3px}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-title-row{display:flex;align-items:center;gap:2px}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-mini-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-mini-nav{display:flex;justify-content:flex-end}
+:is(#cgx-widget,[data-noxoz-ui]).cgx-mode-mini,:is(#cgx-widget,[data-noxoz-ui]).cgx-mode-maxi{overflow:hidden!important;display:flex;flex-direction:column;min-width:0!important;min-height:0!important}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-header{flex:0 0 auto}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-mini-scroll{min-height:0;overflow:auto;flex:1 1 auto;scrollbar-width:thin}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-panes{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-user-pane,:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-dev-pane{min-height:0;min-width:0;overflow:auto;scrollbar-width:thin}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-user-pane{flex:1 1 auto}
+:is(#cgx-widget,[data-noxoz-ui]) .has-dev .noxoz-ui-user-pane{flex:0 1 auto;max-height:calc(100% - 10px)}
+:is(#cgx-widget,[data-noxoz-ui]) .has-dev[style] .noxoz-ui-user-pane{flex:0 0 clamp(0px,calc((100% - 9px) * var(--noxoz-split)),calc(100% - 9px))}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-dev-pane{flex:1 1 0}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-splitter{height:9px;flex:0 0 9px;position:relative;cursor:ns-resize;touch-action:none}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-splitter::after{content:"";position:absolute;left:0;right:0;top:4px;border-top:var(--noxoz-outline-width,1px) solid var(--noxoz-outline-color,currentColor)}
+:is(#cgx-widget,[data-noxoz-ui]).cgx-mode-maxi.cgx-dev .noxoz-ui-dev-pane .cgx-dev-box{min-height:100%;overflow:visible;margin-top:0}
+:is(#cgx-widget,[data-noxoz-ui]).cgx-mode-maxi.cgx-dev .noxoz-ui-dev-pane .cgx-logs{min-height:90px;max-height:none;overflow:auto;flex:1 1 auto}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-row.target{display:grid;grid-template-columns:.8fr 1fr auto auto;align-items:center;gap:5px;margin-top:5px}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-folder{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:5px 7px;border-radius:9px;font-size:10px;font-weight:800}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-small{min-height:25px;padding:4px 7px;border-radius:8px;font-size:10px}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-resize-handle{position:absolute;display:block;z-index:5;background:transparent;touch-action:none}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-resize-n{left:9px;right:9px;top:0;height:4px;cursor:ns-resize}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-resize-s{left:9px;right:9px;bottom:0;height:5px;cursor:ns-resize}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-resize-e{top:9px;right:0;bottom:9px;width:4px;cursor:ew-resize}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-resize-w{top:9px;left:0;bottom:9px;width:4px;cursor:ew-resize}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-resize-ne{top:0;right:0;width:7px;height:7px;cursor:nesw-resize}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-resize-nw{top:0;left:0;width:7px;height:7px;cursor:nwse-resize}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-resize-se{bottom:0;right:0;width:9px;height:9px;cursor:nwse-resize}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-resize-sw{bottom:0;left:0;width:9px;height:9px;cursor:nesw-resize}
+:is(#cgx-widget,[data-noxoz-ui]).cgx-mode-button .cgx-resize-handle{display:none}
+
+      :is(#cgx-widget,[data-noxoz-ui]) .cgx-donate-mini {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        max-width: 100%;
+        margin: 6px 0 0 0;
+        padding: 0 6px;
+        border: 1px solid rgba(255,23,68,.98);
+        border-radius: 7px;
+        background: #ffe4ec;
+        color: #3b0a18;
+        font-family: inherit;
+        font-weight: 900;
+        text-align: center;
+        text-decoration: none;
+        white-space: nowrap;
+        cursor: pointer;
+        box-sizing: border-box;
+        box-shadow:
+          inset 0 0 0 1px rgba(255,255,255,.45),
+          0 0 7px rgba(255,23,68,.24);
+        animation: noxozSupportPulse 2.2s ease-in-out infinite;
+      }
+
+      :is(#cgx-widget,[data-noxoz-ui]) .cgx-donate-mini:hover {
+        background: #fff0f5;
+        color: #2b0611;
+        border-color: rgba(255,23,68,1);
+        box-shadow:
+          inset 0 0 0 1px rgba(255,255,255,.58),
+          0 0 12px rgba(255,23,68,.40);
+      }
+
+      :is(#cgx-widget,[data-noxoz-ui]) .cgx-donate-mini:focus-visible {
+        outline: 2px solid rgba(255,23,68,.92);
+        outline-offset: 1px;
+      }
+
+      :is(#cgx-widget,[data-noxoz-ui]).cgx-mode-mini .cgx-donate-mini {
+        margin: 5px 0 0 0;
+        height: 17px;
+        min-height: 17px;
+        line-height: 15px;
+        font-size: 10px;
+      }
+
+      :is(#cgx-widget,[data-noxoz-ui]).cgx-mode-maxi .cgx-donate-mini {
+        display: flex !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        align-self: stretch;
+        flex: 0 0 auto;
+        margin: 7px 0 0 0;
+        height: 22px;
+        min-height: 22px;
+        line-height: 20px;
+        font-size: 11px;
+        border-radius: 8px;
+        padding: 0 10px;
+      }
+
+      @keyframes noxozSupportPulse {
+        0%, 100% {
+          box-shadow:
+            inset 0 0 0 1px rgba(255,255,255,.45),
+            0 0 6px rgba(255,23,68,.18);
+        }
+        50% {
+          box-shadow:
+            inset 0 0 0 1px rgba(255,255,255,.58),
+            0 0 12px rgba(255,23,68,.34);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        :is(#cgx-widget,[data-noxoz-ui]) .cgx-donate-mini {
+          animation: none;
+        }
+      }
+    
+/* Structural shell tokens; colors remain host-owned except VIS/support states. */
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-header{display:flex;flex-direction:column;gap:5px;margin-bottom:6px;cursor:move}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-title{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center;font-size:11.5px;font-weight:900}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-controls-row{display:flex;align-items:center;gap:4px;min-width:0}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-spacer{flex:1 1 auto}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-head-btn:not(.noxoz-ui-arrow){height:20px;min-width:22px;padding:0 6px;border-radius:999px;font-size:10px;line-height:18px}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-head-btn.reload{min-width:58px}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-footer-mini{text-align:center;font-size:7.5px;font-weight:900;line-height:1.1;padding-top:3px}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-mini-title{font-size:9px;font-weight:1000;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-label{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:700}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-dev-header{position:relative;display:flex;align-items:center;justify-content:center;min-height:25px;margin:5px 0}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-dev-header .cgx-dev-title{margin:0;text-align:center;flex:1;font-size:12px;font-weight:1000}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-dev-log-actions{position:absolute;right:0;top:50%;transform:translateY(-50%);display:flex;gap:4px}
+:is(#cgx-widget,[data-noxoz-ui]) .cgx-dev-log-btn{width:25px;height:23px;padding:0;border-radius:7px;font-size:15px;font-weight:900;line-height:1;cursor:pointer}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-dev-pane .cgx-dev-box{display:flex;flex-direction:column;min-height:100%;overflow:visible}
+:is(#cgx-widget,[data-noxoz-ui]) .noxoz-ui-dev-pane .cgx-logs{white-space:pre-wrap;overflow:auto;min-height:90px;max-height:none;flex:1 1 auto;user-select:text}

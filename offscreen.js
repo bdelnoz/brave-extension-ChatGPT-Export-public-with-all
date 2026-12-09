@@ -1,6 +1,18 @@
 /*
+ * Release metadata
+ * Project: ChatGPT Export
+ * Author: Bruno DELNOZ / @NoXoZ.be
+ * Contact: bruno.delnoz@protonmail.com
+ * Date / Time: 2026-12-02 17:25 +0100
+ * CHANGELOG (from v7.0.5 packaging revision):
+ * v7.0.6 - 2026-12-02 17:25 +0100 - Bruno DELNOZ / @NoXoZ.be
+ * - Synchronize release identification; runtime behavior unchanged.
+ * v7.0.5 - 2026-12-02 17:12 +0100 - Bruno DELNOZ / @NoXoZ.be
+ * - Updated release identity and packaging; export logic unchanged.
+ */
+/*
  * ChatGPT Export - offscreen.js
- * Version: v7.0.0
+ * Version: v7.0.6
  * Patch: p12
  * Developer: @NoXoZ.be
  * Large ZIP transfer buffer / Blob URL owner for Manifest V3.

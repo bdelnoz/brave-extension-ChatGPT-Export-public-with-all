@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "ChatGPT Export by NoXoZ.be",
-  "version": "7.0.0",
-  "version_name": "v7.0.0",
+  "version": "7.0.6",
+  "version_name": "v7.0.6",
   "description": "Independent local exporter for ChatGPT chats, projects, and all-account chat archives: Markdown ZIP archives with Upload/Download folders and indexes.",
   "action": {
-    "default_title": "ChatGPT Export v7.0.0",
+    "default_title": "ChatGPT Export v7.0.6",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -19,7 +19,8 @@
     "scripting",
     "storage",
     "tabs",
-    "offscreen"
+    "offscreen",
+    "clipboardWrite"
   ],
   "host_permissions": [
     "https://chatgpt.com/*",
@@ -38,10 +39,12 @@
         "https://chat.openai.com/*"
       ],
       "js": [
-        "content-export.js",
-        "donate-mini.js"
+        "ui/generic-ui-config.js",
+        "ui/generic-ui.js",
+        "content-export.js"
       ],
       "css": [
+        "ui/generic-ui.css",
         "export-style.css"
       ],
       "run_at": "document_idle"
