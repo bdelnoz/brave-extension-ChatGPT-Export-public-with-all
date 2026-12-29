@@ -3,8 +3,8 @@ DOCUMENT INFORMATION
 Document Name: WHY.md
 Author: Bruno DELNOZ / @NoXoZ.be
 Email: bruno.delnoz@protonmail.com
-Version: v7.0.6
-Date / Time: 2026-12-02 17:25 +0100
+Version: v7.0.8
+Date / Time: 2026-12-29 03:09 +0100
 Project: ChatGPT Export
 Short description: Project rationale, design and limitations.
 -->

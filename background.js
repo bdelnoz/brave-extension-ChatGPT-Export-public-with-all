@@ -3,8 +3,12 @@
  * Project: ChatGPT Export
  * Author: Bruno DELNOZ / @NoXoZ.be
  * Contact: bruno.delnoz@protonmail.com
- * Date / Time: 2026-12-02 17:25 +0100
+ * Date / Time: 2026-12-29 03:09 +0100
  * CHANGELOG (from v7.0.5 packaging revision):
+ * v7.0.8 - 2026-12-29 03:09 +0100 - Bruno DELNOZ / @NoXoZ.be
+ * - Handle cancellation of the independent file-only browser downloads.
+ * v7.0.7 - 2026-12-29 00:31 +0100 - Bruno DELNOZ / @NoXoZ.be
+ * - Synchronize release identification; runtime behavior unchanged.
  * v7.0.6 - 2026-12-02 17:25 +0100 - Bruno DELNOZ / @NoXoZ.be
  * - Synchronize release identification; runtime behavior unchanged.
  * v7.0.5 - 2026-12-02 17:12 +0100 - Bruno DELNOZ / @NoXoZ.be
@@ -12,12 +16,12 @@
  */
 /*
  * ChatGPT Export - background.js
- * Version: v7.0.6
+ * Version: v7.0.8
  * Developer: @NoXoZ.be
  */
 'use strict';
 
-const VERSION = '7.0.6';
+const VERSION = '7.0.8';
 
 function safeFilenameBase(value) {
   return String(value || 'ChatGPT Account')
@@ -49,6 +53,7 @@ function batchChatFilenameToken(chats = []) {
 const SUPPORTED = /^https:\/\/(chatgpt\.com|chat\.openai\.com)\//;
 const liveProjectJobs = new Map();
 const liveAllChatJobs = new Map();
+const filesOnlyDownloads = new Map();
 const PROJECT_JOB_STORAGE_PREFIX = 'cgx.liveProjectJob.';
 const ALL_CHAT_JOB_STORAGE_PREFIX = 'cgx.liveAllChatJob.';
 
@@ -166,7 +171,7 @@ async function releaseOffscreenTransfer(transferId) {
   } catch { /* best effort */ }
 }
 
-async function downloadBatchZip(url, relativePath, transferId = '', saveAs = false) {
+async function downloadBatchZip(url, relativePath, transferId = '', saveAs = false, filesOnlyControl = null) {
   const sourceUrl = String(url || '').trim();
   const expectedPrefix = `blob:chrome-extension://${chrome.runtime.id}/`;
   if (!sourceUrl.startsWith(expectedPrefix)) throw new Error('INVALID_BATCH_BLOB_URL');
@@ -180,6 +185,13 @@ async function downloadBatchZip(url, relativePath, transferId = '', saveAs = fal
       conflictAction: 'uniquify'
     });
     if (!Number.isInteger(downloadId)) throw new Error('DOWNLOAD_NOT_STARTED');
+    if (filesOnlyControl) {
+      filesOnlyControl.downloadId = downloadId;
+      if (filesOnlyControl.cancelled) {
+        await chrome.downloads.cancel(downloadId);
+        throw new Error('STOPPED_BY_USER');
+      }
+    }
     const item = await waitForDownloadTerminal(downloadId);
     return { downloadId, filename: item?.filename || filename };
   } finally {
@@ -848,12 +860,29 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'CGX_DOWNLOAD_BATCH_ZIP') {
+    const key = `${sender?.tab?.id || 0}:${String(message.transferId || '')}`;
+    const control = message.filesOnly === true && sender?.tab?.id ? {cancelled: false, downloadId: null} : null;
+    if (control) filesOnlyDownloads.set(key, control);
     (async () => {
       await ensureOffscreenDownloadDocument();
+      if (control?.cancelled) throw new Error('STOPPED_BY_USER');
       const relativePath = sanitizeRelativeDownloadPath(message.relativePath || message.filename || 'ChatGPT-Export/export.zip');
-      const result = await downloadBatchZip(message.url, relativePath, String(message.transferId || ''), Boolean(message.saveAs));
+      const result = await downloadBatchZip(message.url, relativePath, String(message.transferId || ''), Boolean(message.saveAs), control);
       sendResponse({ ok: true, ...result, version: VERSION });
-    })().catch((error) => sendResponse({ ok: false, error: String(error?.message || error), version: VERSION }));
+    })().catch((error) => sendResponse({ ok: false, error: String(error?.message || error), version: VERSION }))
+      .finally(() => { if (control) filesOnlyDownloads.delete(key); });
+    return true;
+  }
+
+  if (message.type === 'CGX_CANCEL_FILES_ONLY_DOWNLOAD') {
+    const key = `${sender?.tab?.id || 0}:${String(message.transferId || '')}`;
+    const control = filesOnlyDownloads.get(key);
+    if (!control) { sendResponse({ok: true, cancelled: false, version: VERSION}); return false; }
+    control.cancelled = true;
+    (async () => {
+      if (Number.isInteger(control.downloadId)) await chrome.downloads.cancel(control.downloadId);
+      sendResponse({ok: true, cancelled: true, version: VERSION});
+    })().catch(error => sendResponse({ok: false, error: String(error?.message || error), version: VERSION}));
     return true;
   }
 

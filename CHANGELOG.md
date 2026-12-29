@@ -3,8 +3,8 @@ DOCUMENT INFORMATION
 Document Name: CHANGELOG.md
 Author: Bruno DELNOZ / @NoXoZ.be
 Email: bruno.delnoz@protonmail.com
-Version: v7.0.6
-Date / Time: 2026-12-02 17:25 +0100
+Version: v7.0.8
+Date / Time: 2026-12-29 03:09 +0100
 Project: ChatGPT Export
 Short description: Release history; previous source histories remain preserved.
 -->
@@ -12,6 +12,19 @@ Short description: Release history; previous source histories remain preserved.
 # Changelog
 
 This external changelog is introduced in v7.0.5. Earlier entries below are reconstructed from the supplied README, specifications and historical guide; no missing release time is inferred.
+
+## v7.0.8 — 2026-12-29 03:09 +0100 — Bruno DELNOZ / @NoXoZ.be
+
+- Add four independent files-only actions to MINI, MAXI USER and MAXI DEV: all uploaded or all downloaded files from the current chat or project.
+- Use fresh conversation metadata and ID-scoped project pagination without navigating through chats. No conversation Markdown or clipboard action; preserve regular export options.
+- Build one dedicated ZIP per action, preserve same-name files, classify by conversation within a project, use the existing Save As / Downloads flow, and expose progress, cancellation and partial failures.
+- Maintain Generic UI v7.0.3 byte-for-byte and retain previous export modes and permissions.
+
+## v7.0.7 — 2026-12-29 00:31 +0100 — Bruno DELNOZ / @NoXoZ.be
+
+- Resolve Full Project identity from the immutable project ID when its sidebar entry is absent (Pinned/Recent/collapsed Projects).
+- Retrieve the actual name from the authenticated project detail and enumerate its chats with ID-scoped pagination. Reject incomplete or mismatched responses without starting a partial batch.
+- Keep normal DOM discovery when the project link is present, Generic UI v7.0.3, export engine and permissions unchanged.
 
 ## v7.0.6 — 2026-12-02 17:25 +0100 — Bruno DELNOZ / @NoXoZ.be
 

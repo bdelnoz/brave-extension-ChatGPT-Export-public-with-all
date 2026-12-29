@@ -3,15 +3,15 @@ DOCUMENT INFORMATION
 Document Name: SPECIFICATIONS.md
 Author: Bruno DELNOZ / @NoXoZ.be
 Email: bruno.delnoz@protonmail.com
-Version: v7.0.6
-Date / Time: 2026-12-02 17:25 +0100
+Version: v7.0.8
+Date / Time: 2026-12-29 03:09 +0100
 Project: ChatGPT Export
 Short description: Existing project documentation preserved and synchronized to the current release.
 -->
 
 # ChatGPT Export - Specifications
 
-**Version:** 7.0.5  
+**Version:** 7.0.8  
 **Developer:** @NoXoZ.be
 
 This document records project-level behavior. The reusable display contract is defined in `GENERIC_UI_SPECIFICATIONS.md`.
@@ -87,3 +87,23 @@ MINI, MAXI USER and MAXI DEV can be resized in both dimensions. Their technical 
 4. Acceptance: both panes usable on opening, drag and persistence, no separator outside MAXI DEV, export engine and permissions parity, ZIP integrity.
 
 Changelog: v7.0.6 — 2026-12-02 17:25 +0100 — targeted integration correction.
+
+
+## v7.0.7 — Full Project from pinned / recent chats
+
+1. Resolve the immutable project ID independently of its display slug.
+2. When the project navigation link is absent, retrieve the actual name through authenticated project metadata and enumerate chats via the ID-scoped paginated conversation list.
+3. Reject incomplete or mismatched responses; preserve normal DOM discovery and Generic UI v7.0.3.
+
+Changelog: v7.0.7 — 2026-12-29 00:31 +0100 — targeted Full Project correction.
+
+
+## v7.0.8 — Independent files-only exports
+
+1. Four immediate actions: uploaded or offered-for-download files, current chat or current project, in MINI and MAXI USER/DEV.
+2. Enumerate the immutable project ID through its paginated API; read each conversation's authenticated metadata without navigation or generating transcript Markdown. Project Sources remains separate.
+3. One ZIP per operation, per-chat folders for project archives, preserve homonyms and original file types (including original Markdown files). No generated conversation documents or preference mutations.
+4. Respect existing destination preference; progress, cancellation and explicit partial ZIP/failure reporting.
+5. Preserve existing UI contracts, permissions and Generic UI v7.0.3.
+
+Changelog: v7.0.8 — 2026-12-29 03:09 +0100 — four independent file actions.

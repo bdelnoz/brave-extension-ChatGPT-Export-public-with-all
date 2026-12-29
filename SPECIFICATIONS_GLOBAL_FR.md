@@ -3,8 +3,8 @@ DOCUMENT INFORMATION
 Document Name: SPECIFICATIONS_GLOBAL_FR.md
 Author: Bruno DELNOZ / @NoXoZ.be
 Email: bruno.delnoz@protonmail.com
-Version: v7.0.6
-Date / Time: 2026-12-02 17:25 +0100
+Version: v7.0.8
+Date / Time: 2026-12-29 03:09 +0100
 Project: ChatGPT Export
 Short description: Traduction française fidèle des spécifications globales.
 -->
@@ -56,3 +56,23 @@ Short description: Traduction française fidèle des spécifications globales.
 4. Critères : deux panneaux utilisables à l’ouverture, glissement et persistance, absence de séparateur hors MAXI DEV, parité du moteur d’export et des permissions, intégrité ZIP.
 
 Historique : v7.0.6 — 2026-12-02 17:25 +0100 — correction ciblée de l’intégration.
+
+
+## v7.0.7 — Export complet depuis les épingles / récents
+
+1. Conserver l'identifiant immuable du projet, indépendamment du slug.
+2. Si son lien de navigation est absent, récupérer le nom réel via les métadonnées authentifiées du projet et énumérer ses chats via la liste paginée propre à cet identifiant.
+3. Refuser les réponses incomplètes ou non concordantes ; préserver la découverte DOM normale et le Generic UI v7.0.3.
+
+Historique : v7.0.7 — 2026-12-29 00:31 +0100 — correction ciblée Full Project.
+
+
+## v7.0.8 — Exports de fichiers indépendants
+
+1. Quatre boutons immédiats : fichiers téléversés ou proposés en téléchargement, pour le chat ou le projet courant, dans MINI et MAXI USER/DEV.
+2. Le projet est énuméré par son identifiant et son API paginée ; chaque chat est lu via les métadonnées authentifiées, sans navigation ni export de transcript Markdown. Les sources propres au projet restent distinctes.
+3. Un ZIP par opération, dossier par chat dans un projet, conservation des homonymes et des fichiers originaux, même Markdown. Aucun document conversationnel généré, aucun changement de préférences.
+4. Respecter le mode de destination existant ; progression, annulation et indication explicite des échecs/ZIP partiels.
+5. Préserver les interfaces existantes, les permissions et Generic UI v7.0.3.
+
+Historique : v7.0.8 — 2026-12-29 03:09 +0100 — quatre actions indépendantes.

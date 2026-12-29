@@ -109,3 +109,6 @@
 
 /* v7.0.6 - Host title: keep the Generic UI signature and release version readable. */
 #cgx-widget.cgx-mode-maxi .cgx-title{white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
+
+/* v7.0.8: host file-only action states; Generic UI is unchanged. */
+#cgx-widget .cgx-files-only:disabled{opacity:.45;cursor:default}

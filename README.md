@@ -3,8 +3,8 @@ DOCUMENT INFORMATION
 Document Name: README.md
 Author: Bruno DELNOZ / @NoXoZ.be
 Email: bruno.delnoz@protonmail.com
-Version: v7.0.6
-Date / Time: 2026-12-02 17:25 +0100
+Version: v7.0.8
+Date / Time: 2026-12-29 03:09 +0100
 Project: ChatGPT Export
 Short description: Existing project documentation preserved and synchronized to the current release.
 -->
@@ -13,9 +13,9 @@ Short description: Existing project documentation preserved and synchronized to 
 
 # ChatGPT Export — by NoXoZ.be
 
-**v7.0.6** · Independent Brave / Chromium extension
+**v7.0.8** · Independent Brave / Chromium extension
 
-[![Version](https://img.shields.io/badge/version-7.0.6-blue)]()
+[![Version](https://img.shields.io/badge/version-7.0.8-blue)]()
 [![License](https://img.shields.io/badge/license-NoXoZ%20Personal%20v1.0-lightgrey)]()
 [![Platform](https://img.shields.io/badge/platform-Brave%20%7C%20Chrome%20%7C%20Chromium-informational)]()
 [![Telemetry](https://img.shields.io/badge/telemetry-none-success)]()
@@ -32,6 +32,21 @@ Short description: Existing project documentation preserved and synchronized to 
 Browser extension for exporting ChatGPT conversations, complete ChatGPT Projects, or an entire account's chats, into structured Markdown ZIP archives.
 
 **v7.0.0** is the major-release baseline built from the validated **v6.1.4 p24** codebase, preserving the p24 project-source official-flow fix and the existing export behavior.
+
+## v7.0.8 — Standalone files-only exports
+
+Four immediate actions are available in MINI (short labels) and MAXI USER / MAXI DEV (full labels):
+
+- Export All Uploaded Files — Project
+- Export All Downloaded Files — Project
+- Export All Uploaded Files — Chat
+- Export All Downloaded Files — Chat
+
+Project actions operate on the current project, enumerating its conversations through the paginated project API; Chat actions use only the conversation open at click time. Uploaded means user-provided conversation attachments; downloaded means file artifacts offered for download in the conversation, not browser download history. Project Sources remains a separate feature. Each action produces one ZIP with only the selected file category, with per-conversation folders for project archives. A Markdown file originally uploaded or offered for download remains a file and is not excluded; no conversation transcript or index is generated. Homonyms are given unique names, and actual source IDs are retained during retrieval. No changes are made to the standard file toggles, clipboard or number-of-chats-per-ZIP preference. Existing Set your own location controls Save As or default Downloads. Stop Export cancels collection / pending download; a browser Save As dialog may require cancellation in the browser. Missing files or chats yield a clearly marked partial ZIP if any files were retrieved; no empty successful archive is fabricated. ZIP32 limits and file retrieval availability apply. The retained v7.0.6 PDF is historical; current release changes are documented here.
+
+## v7.0.7 — Full Project from Pinned / Recent
+
+If the project navigation link is missing, Full Project uses the immutable project ID from the current route to obtain the real name and the paginated chat list from the authenticated, same-origin project API. An unrelated or incomplete list must not be exported as a complete project. Normal sidebar discovery and Generic UI remain unchanged. The v7.0.6 product guide remains the historical guide; the current release notes are here and in CHANGELOG.md.
 
 ## v7.0.6 — MAXI DEV integration fix
 

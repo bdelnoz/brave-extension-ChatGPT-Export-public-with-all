@@ -3,8 +3,12 @@
  * Project: ChatGPT Export
  * Author: Bruno DELNOZ / @NoXoZ.be
  * Contact: bruno.delnoz@protonmail.com
- * Date / Time: 2026-12-02 17:25 +0100
+ * Date / Time: 2026-12-29 03:09 +0100
  * CHANGELOG (from v7.0.5 packaging revision):
+ * v7.0.8 - 2026-12-29 03:09 +0100 - Bruno DELNOZ / @NoXoZ.be
+ * - Add four independent file-only export actions, exact scope and collision-safe ZIPs.
+ * v7.0.7 - 2026-12-29 00:31 +0100 - Bruno DELNOZ / @NoXoZ.be
+ * - Resolve project metadata and paginated chat discovery when sidebar project link is missing.
  * v7.0.6 - 2026-12-02 17:25 +0100 - Bruno DELNOZ / @NoXoZ.be
  * - Initialize a usable Generic UI split; preserve stored user ratios.
  * v7.0.5 - 2026-12-02 17:12 +0100 - Bruno DELNOZ / @NoXoZ.be
@@ -12,14 +16,14 @@
  */
 /*
  * ChatGPT Export - content-export.js
- * Version: v7.0.6
+ * Version: v7.0.8
  * Developer: @NoXoZ.be
  * Local current-chat, project, and ALL-account-chat export.
  */
 (function cgxInit() {
   'use strict';
 
-  const VERSION = '7.0.6';
+  const VERSION = '7.0.8';
   const WIDGET_ID = 'cgx-widget';
   const LOADED_KEY = '__CGX_EXPORT_V503_LOADED__';
   const STORAGE_KEY = 'cgx.v3.state';
@@ -291,6 +295,7 @@
     const accountPart = underscoreToken(accountName || 'ChatGPT Account', 'ChatGPT_Account');
     const leaf = kind === 'project'
       ? underscoreToken(projectName || 'Project', 'Project')
+      : kind === 'chat-files' ? `Chat_Files/${underscoreToken(projectName || 'Chat', 'Chat')}`
       : 'ALL_Full_Chat';
     return `ChatGPT-Export/${browserPart}/${accountPart}/${leaf}`;
   }
@@ -305,9 +310,10 @@
     return btoa(binary);
   }
 
-  async function saveBatchZipToDownloads(filename, bytes, kind, projectName = '', accountName = '', browserName = '') {
+  async function saveBatchZipToDownloads(filename, bytes, kind, projectName = '', accountName = '', browserName = '', options = {}) {
     const folder = batchDownloadFolder(kind, projectName, accountName, browserName);
-    const askSave = Boolean(state.askSave);
+    const askSave = options.askSave === undefined ? Boolean(state.askSave) : Boolean(options.askSave);
+    const check = typeof options.check === 'function' ? options.check : () => {};
     const relativePath = askSave ? filename : `${folder}/${filename}`;
     const transferId = `cgx-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
@@ -316,6 +322,7 @@
     runtime.downloadTarget = askSave ? 'Save As dialog' : `Downloads/${folder}/`;
 
     try {
+      check();
       const prep = await runtimeMessage({ type: 'CGX_PREPARE_OFFSCREEN_DOWNLOAD' });
       if (!prep?.ok) throw new Error(prep?.error || 'OFFSCREEN_PREPARE_FAILED');
 
@@ -330,6 +337,7 @@
       if (!response?.ok) throw new Error(response?.error || 'OFFSCREEN_BEGIN_FAILED');
 
       for (let index = 0; index < totalChunks; index += 1) {
+        check();
         const start = index * chunkSize;
         const end = Math.min(view.length, start + chunkSize);
         const base64 = bytesToBase64Chunk(view.subarray(start, end));
@@ -343,6 +351,7 @@
         if (!response?.ok) throw new Error(response?.error || `OFFSCREEN_CHUNK_${index}_FAILED`);
       }
 
+      check();
       const committed = await runtimeMessage({
         target: 'offscreen',
         type: 'CGX_OFFSCREEN_ZIP_COMMIT',
@@ -350,13 +359,16 @@
       });
       if (!committed?.ok || !committed.url) throw new Error(committed?.error || 'OFFSCREEN_COMMIT_FAILED');
 
+      check();
+      if (options.cancelable) runtime.filesOnlyTransferId = transferId;
       const saved = await runtimeMessage({
         type: 'CGX_DOWNLOAD_BATCH_ZIP',
         url: committed.url,
         filename,
         relativePath,
         saveAs: askSave,
-        transferId
+        transferId,
+        ...(options.cancelable ? { filesOnly: true } : {})
       });
       if (!saved?.ok) throw new Error(saved?.error || 'BATCH_DOWNLOAD_FAILED');
       log(`batch save complete mode=${askSave ? 'save-as' : 'autosave'} ${relativePath}${saved.downloadId ? ` downloadId=${saved.downloadId}` : ''}`);
@@ -366,6 +378,8 @@
         await runtimeMessage({ target: 'offscreen', type: 'CGX_OFFSCREEN_ZIP_ABORT', transferId });
       } catch { /* best effort */ }
       throw error;
+    } finally {
+      if (runtime.filesOnlyTransferId === transferId) runtime.filesOnlyTransferId = '';
     }
   }
 
@@ -468,6 +482,19 @@
     return `<button type="button" class="cgx-range ${mini ? 'cgx-mini-project ' : ''}${state.copyMarkdownToClipboard ? 'selected' : ''}" data-copy-markdown="true" aria-pressed="${state.copyMarkdownToClipboard}" title="Save the ZIP and copy the current chat Markdown to the clipboard">Copy MD to Clipboard: ${state.copyMarkdownToClipboard ? 'ON' : 'OFF'}</button>`;
   }
 
+  function standaloneFileButtons(mini = false) {
+    const actions = [
+      ['project', 'uploaded', 'Export All Uploaded Files — Project', 'PROJ ALL UPLOADS'],
+      ['project', 'downloaded', 'Export All Downloaded Files — Project', 'PROJ ALL DOWNLOADS'],
+      ['chat', 'uploaded', 'Export All Uploaded Files — Chat', 'CHAT ALL UPLOADS'],
+      ['chat', 'downloaded', 'Export All Downloaded Files — Chat', 'CHAT ALL DOWNLOADS']
+    ];
+    // The operation resolves its scope again at click time (SPA navigation).
+    return actions.map(([scope, kind, title, compact]) =>
+      `<button type="button" class="cgx-range ${mini ? 'cgx-mini-project ' : ''}cgx-files-only" data-files-only-scope="${scope}" data-files-only-kind="${kind}" title="${esc(title)}" ${runtime.exporting ? 'disabled' : ''}>${esc(mini ? compact : title)}</button>`
+    ).join('');
+  }
+
   function rangeBlock() {
     return `
       <div class="cgx-section">Export Parameters</div>
@@ -480,7 +507,9 @@
         ${rangeButton('start', 'Export From Start')}
         ${rangeButton('end', 'Export From End')}
         ${currentProjectId() ? projectSourcesUiButton('Export all sources from this project') : ''}
-      </div>`;
+      </div>
+      <div class="cgx-section">Files only</div>
+      <div class="cgx-ranges">${standaloneFileButtons()}</div>`;
   }
 
   function messageNumberBlock(label = 'Number of messages to export') {
@@ -639,6 +668,7 @@
         ${projectUiButton('PROJECT', true)}
         ${fileExportToggleButton('uploaded', 'UPLOAD FILES', true)}
         ${fileExportToggleButton('downloaded', 'DOWNLOAD FILES', true)}
+        ${standaloneFileButtons(true)}
         ${copyMarkdownToggle(true)}
         <div class="cgx-mini-msg-row">
           <span class="cgx-mini-label">#MSG</span>
@@ -741,6 +771,11 @@
         state.allFullUi = false;
       }
       await saveState(); render();
+    }));
+
+    widget.querySelectorAll('[data-files-only-scope]').forEach((el) => el.addEventListener('click', async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      await startStandaloneFileExport(el.dataset.filesOnlyScope, el.dataset.filesOnlyKind);
     }));
 
     widget.querySelectorAll('[data-file-export-toggle]').forEach((el) => el.addEventListener('click', async (e) => {
@@ -937,7 +972,11 @@
   function requestStop() {
     if (!runtime.exporting) return;
     runtime.stop = true;
-    try { chrome.runtime.sendMessage({ type: 'CGX_CANCEL_LIVE_PROJECT_EXPORT' }); } catch { /* ignored */ }
+    try {
+      if (runtime.filesOnlyActive) {
+        if (runtime.filesOnlyTransferId) chrome.runtime.sendMessage({ type: 'CGX_CANCEL_FILES_ONLY_DOWNLOAD', transferId: runtime.filesOnlyTransferId });
+      } else chrome.runtime.sendMessage({ type: 'CGX_CANCEL_LIVE_PROJECT_EXPORT' });
+    } catch { /* ignored */ }
     setStatus('Stopping…');
   }
 
@@ -2272,6 +2311,197 @@
     return list;
   }
 
+  // Independent file-only operations: exact scope, fresh metadata, no Markdown
+  // or clipboard action, no mutation of the normal export toggles.
+  function standaloneFileScope(scope) {
+    const cid = conversationIdFromPath(currentPath());
+    const basePath = projectBasePath() || (cid ? fullProjectBasePath() : '');
+    const projectId = projectIdFromPath(basePath);
+    if (scope === 'project' && !projectId) throw new Error('NOT_IN_PROJECT');
+    if (scope === 'chat' && !cid) throw new Error('NO_CURRENT_CHAT');
+    return { cid, basePath, projectId: projectId ? `g-p-${projectId}` : '', path: currentPath() };
+  }
+
+  function standaloneFileRefs(data, cid, projectId, kind) {
+    // Do not interpret an unknown or explicitly truncated API response as an
+    // empty conversation. Preserve message and file IDs for exact retrieval.
+    if (!data || !(Array.isArray(data.messages) || (data.mapping && typeof data.mapping === 'object'))) {
+      throw new Error('CONVERSATION_FILE_METADATA_UNAVAILABLE');
+    }
+    const returned = String(data.conversation_id || data.id || '');
+    if (returned && returned !== cid) throw new Error('CONVERSATION_ID_MISMATCH');
+    const membership = String(data.gizmo_id || data.project_id || '');
+    if (projectId && membership && membership !== projectId) throw new Error('CONVERSATION_PROJECT_MISMATCH');
+    if (data.has_more === true || data.hasMore === true) throw new Error('CONVERSATION_FILE_METADATA_INCOMPLETE');
+    const entries = kind === 'uploaded'
+      ? collectConversationApiUploadEntries(data, cid, projectId, true)
+      : collectConversationApiDownloadEntries(data, cid, projectId, true);
+    const seen = new Set();
+    const withId = new Set(entries.filter(entry => entry.fileId && entry.sandboxPath && entry.messageId)
+      .map(entry => `${entry.messageId}|${entry.sandboxPath}`));
+    return entries.filter(entry => {
+      if (!entry.fileId && entry.sandboxPath && entry.messageId && withId.has(`${entry.messageId}|${entry.sandboxPath}`)) return false;
+      // Same real ID or same message/path is one asset. Homonyms with
+      // different IDs or message/path pairs remain separate.
+      const key = entry.fileId ? `id:${entry.fileId}`
+        : entry.sandboxPath && entry.messageId ? `sandbox:${entry.messageId}:${entry.sandboxPath}`
+        : `url:${entry.url}:${entry.messageId || ''}:${entry.name}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  function standaloneZipPath(root, filename, used) {
+    const safe = safeZipAttachmentName(filename);
+    const dot = safe.lastIndexOf('.');
+    const stem = dot > 0 ? safe.slice(0, dot) : safe;
+    const extension = dot > 0 ? safe.slice(dot) : '';
+    let name = `${root}/${safe}`;
+    for (let i = 2; used.has(name.toLowerCase()); i += 1) name = `${root}/${stem} (${i})${extension}`;
+    used.add(name.toLowerCase());
+    return name;
+  }
+
+  async function startStandaloneFileExport(scope, kind) {
+    if (runtime.exporting) return;
+    if (!['chat', 'project'].includes(scope) || !['uploaded', 'downloaded'].includes(kind)) return;
+    const started = Date.now();
+    const stamp = new Date(started).toISOString().replace(/[:T]/g, '-').replace(/\.\d+Z$/, '');
+    const askSave = Boolean(state.askSave);
+    const timeout = state.timeout * 1000;
+    const initialPath = currentPath();
+    const check = () => {
+      if (runtime.stop) throw new Error('STOPPED_BY_USER');
+      if (currentPath() !== initialPath) throw new Error('EXPORT_CONTEXT_CHANGED');
+      if (Date.now() - started > timeout) throw new Error('TIMEOUT');
+    };
+    const label = kind === 'uploaded' ? 'Uploaded' : 'Downloaded';
+    const category = kind === 'uploaded' ? 'Upload' : 'Download';
+    const metric = kind === 'uploaded' ? 'projectAttachments' : 'projectDownloads';
+    runtime.exporting = true;
+    runtime.stop = false;
+    runtime.filesOnlyActive = true;
+    resetMetrics(`${scope}-${kind}-files-only`);
+    runtime.downloadTarget = '';
+    let completed = 0;
+    let failedChats = 0;
+    let estimatedZipBytes = 22;
+    const files = [];
+    const paths = new Set();
+    try {
+      const target = standaloneFileScope(scope);
+      const initialIdentity = getExportIdentity();
+      setStatus(`Preparing ${scope} ${label.toLowerCase()} files…`);
+      log(`files-only start scope=${scope} kind=${kind} project=${target.projectId || 'n/a'} conversation=${target.cid || 'n/a'}`);
+      let chats;
+      let scopeName;
+      if (scope === 'project') {
+        // Use the explicit project route and metadata, not recent/pinned DOM
+        // candidates, and enumerate every API page before starting downloads.
+        const metadata = await fullProjectJson(`/backend-api/gizmos/${encodeURIComponent(target.projectId)}`, target.projectId, started);
+        check();
+        scopeName = projectMetadataName(metadata, target.projectId);
+        if (!scopeName) throw new Error('PROJECT_NAME_NOT_FOUND');
+        chats = await discoverDetachedProjectChats(started, target.basePath);
+        if (!chats.length) throw new Error('NO_PROJECT_CHATS_FOUND');
+      } else {
+        scopeName = initialIdentity.chatTitle || 'Chat';
+        chats = [{id: target.cid, titleHint: scopeName}];
+      }
+      runtime.metrics.projectName = scope === 'project' ? scopeName : initialIdentity.projectName || 'n/a';
+      runtime.metrics.projectChatsDiscovered = chats.length;
+      const auth = await ensureAuthState();
+      const accountName = auth.accountName || auth.accountId || 'ChatGPT Account';
+      const browserName = await detectBrowserName();
+      for (let index = 0; index < chats.length; index += 1) {
+        check();
+        const chat = chats[index];
+        const cacheKey = `${chat.id}|${target.projectId || currentProjectId() || ''}`;
+        conversationDataCache.delete(cacheKey);
+        try {
+          setStatus(`${scope === 'project' ? 'Project' : 'Chat'} ${index + 1}/${chats.length}: discovering ${label.toLowerCase()} files…`);
+          const data = await fetchConversationJson(chat.id, target.projectId);
+          check();
+          const refs = standaloneFileRefs(data, chat.id, target.projectId, kind);
+          runtime.metrics[metric + 'Found'] += refs.length;
+          const title = String(data.title || chat.titleHint || 'Chat');
+          if (scope === 'chat') scopeName = title;
+          const root = scope === 'project'
+            ? `${safeFilenameBase(title) || 'Chat'}__${chat.id}/${category}`
+            : category;
+          log(`files-only chat ${index + 1}/${chats.length} id=${chat.id} refs=${refs.length}`);
+          for (let j = 0; j < refs.length; j += 1) {
+            check();
+            const entry = {...refs[j], filesOnly: true, check};
+            const zipPath = standaloneZipPath(root, entry.name, paths);
+            setStatus(`${index + 1}/${chats.length} · ${label} ${j + 1}/${refs.length}: ${entry.name}`);
+            try {
+              const result = kind === 'uploaded'
+                ? await fetchUploadedFileBytes(entry.url, entry)
+                : await fetchDownloadFileBytes(entry.url, entry);
+              check();
+              // The existing ZIP writer is ZIP32. Never silently wrap its
+              // entry/offset fields if an archive exceeds that format.
+              const nextSize = estimatedZipBytes + result.bytes.length + 76 + 2 * new TextEncoder().encode(zipPath).length;
+              if (files.length >= 65535 || nextSize > 0xffffffff) throw new Error('FILES_ZIP32_LIMIT');
+              estimatedZipBytes = nextSize;
+              files.push({name: zipPath, content: result.bytes});
+              runtime.metrics[metric + 'Downloaded'] += 1;
+              log(`files-only added ${zipPath} bytes=${result.bytes.length}`);
+            } catch (error) {
+              check();
+              if (error?.message === 'FILES_ZIP32_LIMIT') throw error;
+              runtime.metrics[metric + 'Failed'] += 1;
+              log(`files-only failed chat=${chat.id} file=${entry.name}: ${error?.message || error}`);
+            }
+          }
+          completed += 1;
+        } catch (error) {
+          check();
+          if (error?.message === 'FILES_ZIP32_LIMIT') throw error;
+          failedChats += 1;
+          log(`files-only conversation failed id=${chat.id}: ${error?.message || error}`);
+        } finally {
+          conversationDataCache.delete(cacheKey);
+          runtime.metrics.projectChatsCompleted = completed;
+          runtime.metrics.projectChatsFailed = failedChats;
+        }
+      }
+      check();
+      const failedFiles = runtime.metrics[metric + 'Failed'];
+      const found = runtime.metrics[metric + 'Found'];
+      if (!files.length) {
+        if (failedChats || failedFiles) throw new Error(`NO_FILES_RETRIEVED (${failedChats} failed chats, ${failedFiles}/${found} failed files)`);
+        setStatus(`No ${label.toLowerCase()} files found in this ${scope}`);
+        log(`files-only no files scope=${scope} chats=${completed}`);
+        return;
+      }
+      const partial = Boolean(failedChats || failedFiles);
+      const filename = `All_${label}_Files_${scope === 'project' ? 'Project' : 'Chat'}__${safeFilenameBase(scopeName)}__${stamp}${partial ? '__PARTIAL' : ''}.zip`;
+      runtime.metrics.filename = filename;
+      runtime.metrics.projectZipFilename = filename;
+      setStatus(`Building ZIP: ${files.length} files…`);
+      const zipBytes = makeStoredZip(files);
+      runtime.metrics.projectZipBytes = zipBytes.length;
+      check();
+      setStatus(`Saving ${files.length} files…`);
+      await saveBatchZipToDownloads(filename, zipBytes, scope === 'project' ? 'project' : 'chat-files', scopeName, accountName, browserName, {askSave, check, cancelable: true});
+      log(`files-only saved ${filename} files=${files.length}/${found} failedFiles=${failedFiles} chats=${completed}/${chats.length} failedChats=${failedChats}`);
+      setStatus(partial ? `Partial ZIP saved: ${files.length}/${found} files; ${failedFiles} failed files, ${failedChats} failed chats` : `Saved: ${filename} (${files.length} files)`);
+    } catch (error) {
+      const message = String(error?.message || error);
+      setStatus(runtime.stop || message === 'STOPPED_BY_USER' ? 'Stopped' : `Error: ${message}`);
+      log(`files-only error ${message}`);
+    } finally {
+      runtime.exporting = false;
+      runtime.filesOnlyActive = false;
+      runtime.filesOnlyTransferId = '';
+      runtime.stop = false;
+      render();
+    }
+  }
+
   function makeAllChatZipFilename(stamp = projectStamp(), batchIndex = 1, totalBatches = 1, accountName = '', browserName = '', chats = []) {
     const browserPart = underscoreToken(browserName || 'Browser', 'Browser');
     const accountPart = underscoreToken(accountName || 'ChatGPT Account', 'ChatGPT_Account');
@@ -2336,6 +2566,124 @@
     }
   }
 
+
+  // Resolve the current project from its route, never from a different pinned
+  // project or a highlighted recent-chat group. A bare /c/ route is accepted
+  // only when the same conversation has an unambiguous project-scoped link.
+  function fullProjectBasePath() {
+    const base = projectBasePath();
+    if (base) return base;
+    const cid = conversationIdFromPath(currentPath());
+    if (!cid) return findProjectBaseFromActiveLinks();
+    const matches = new Map();
+    for (const a of document.querySelectorAll('a[href*="/c/"]')) {
+      const path = sameOriginPath(rawHref(a));
+      if (conversationIdFromPath(path) !== cid) continue;
+      const id = projectIdFromPath(path);
+      if (!id) continue;
+      matches.set(id, path.split('/c/')[0]);
+    }
+    return matches.size === 1 ? matches.values().next().value : '';
+  }
+
+  // A canonical project ID is sufficient to query its own metadata even if
+  // ChatGPT has hidden the project entry in Pinned/Recent or collapsed Projects.
+  async function fullProjectJson(path, projectId, started) {
+    guard(started);
+    const headers = await chatGptApiHeaders(projectId);
+    guard(started);
+    const remaining = Math.max(1, state.timeout * 1000 - (Date.now() - started));
+    const response = await fetch(`${location.origin}${path}`, {
+      method: 'GET', credentials: 'include', cache: 'no-store', headers,
+      signal: AbortSignal.timeout(Math.min(30000, remaining))
+    });
+    guard(started);
+    if (!response.ok) throw new Error(`PROJECT_API_HTTP_${response.status}`);
+    const data = await response.json();
+    guard(started);
+    return data;
+  }
+
+  function projectMetadataName(data, projectId) {
+    // Metadata shapes already used by the project-source flow.
+    const candidates = [data?.gizmo?.gizmo, data?.project?.gizmo, data?.gizmo, data?.project, data];
+    for (const item of candidates) {
+      if (!item || typeof item !== 'object') continue;
+      const id = String(item.id || item.gizmo_id || item.project_id || '');
+      if (id !== projectId) continue;
+      const name = String(item.display?.name || item.name || item.title || '').trim();
+      if (name) return name;
+    }
+    return '';
+  }
+
+  async function resolveFullProjectIdentity(started) {
+    const identity = getExportIdentity();
+    const basePath = fullProjectBasePath();
+    if (!basePath) throw new Error('NOT_IN_PROJECT');
+    const immutableId = projectIdFromPath(basePath);
+    const linkedName = findProjectNameFromLinks(basePath);
+    if (linkedName || !immutableId) {
+      const projectName = linkedName || identity.projectName;
+      if (!projectName) throw new Error('PROJECT_NAME_NOT_FOUND');
+      return { basePath, projectName, detached: false };
+    }
+    const projectId = `g-p-${immutableId}`;
+    log(`project identity fallback id=${projectId} source=metadata (project link absent)`);
+    const data = await fullProjectJson(`/backend-api/gizmos/${encodeURIComponent(projectId)}`, projectId, started);
+    const projectName = projectMetadataName(data, projectId);
+    if (!projectName) throw new Error('PROJECT_NAME_NOT_FOUND');
+    log(`project identity metadata name=${projectName} id=${projectId}`);
+    return { basePath, projectName, detached: true };
+  }
+
+  // The sidebar is not a complete project listing when its entry is absent.
+  // Use the ID-scoped conversation listing and consume its pagination fully.
+  // Never accept an ambiguous/partial response as a successful Full Project.
+  async function discoverDetachedProjectChats(started, basePath) {
+    const id = projectIdFromPath(basePath);
+    if (!id) throw new Error('PROJECT_ID_NOT_FOUND');
+    const projectId = `g-p-${id}`;
+    const found = new Map();
+    const seenCursors = new Set();
+    let cursor = '0';
+    let expected = null;
+    for (let page = 0; page < 1000; page += 1) {
+      guard(started);
+      if (seenCursors.has(cursor)) throw new Error('PROJECT_PAGINATION_LOOP');
+      seenCursors.add(cursor);
+      const query = `/backend-api/gizmos/${encodeURIComponent(projectId)}/conversations?cursor=${encodeURIComponent(cursor)}`;
+      const data = await fullProjectJson(query, projectId, started);
+      const items = Array.isArray(data?.items) ? data.items : data?.conversations;
+      if (!Array.isArray(items)) throw new Error('PROJECT_CHAT_LIST_INVALID');
+      const returnedProject = String(data?.gizmo_id || data?.project_id || '');
+      if (returnedProject && returnedProject !== projectId) throw new Error('PROJECT_CHAT_LIST_ID_MISMATCH');
+      if (data?.total != null && Number.isSafeInteger(Number(data.total)) && Number(data.total) >= 0) expected = Number(data.total);
+      for (const item of items) {
+        const membership = String(item?.gizmo_id || item?.project_id || '');
+        if (membership && membership !== projectId) throw new Error('PROJECT_CHAT_MEMBERSHIP_MISMATCH');
+        const cid = String(item?.id || item?.conversation_id || '').trim();
+        if (!/^[a-z0-9-]{10,}$/i.test(cid)) throw new Error('PROJECT_CHAT_ID_INVALID');
+        if (!found.has(cid)) found.set(cid, {
+          id: cid,
+          url: new URL(`${basePath}/c/${cid}`, location.origin).href,
+          titleHint: candidateText(item?.title || item?.name || '')
+        });
+      }
+      const next = data?.next_cursor ?? data?.cursor ?? null;
+      const more = data?.has_more === true || data?.hasMore === true;
+      log(`project API discovery page=${page + 1} items=${items.length} total=${found.size}`);
+      setStatus(`Discovering project… ${found.size} chats`);
+      if (next === null || next === '') {
+        if (more || (expected !== null && found.size !== expected)) throw new Error('PROJECT_CHAT_LIST_INCOMPLETE');
+        return Array.from(found.values());
+      }
+      if (typeof next !== 'string' && typeof next !== 'number') throw new Error('PROJECT_CURSOR_INVALID');
+      cursor = String(next);
+    }
+    throw new Error('PROJECT_PAGINATION_LIMIT');
+  }
+
   async function startProjectExport(effectiveAskSave) {
     if (runtime.exporting) return;
     runtime.exporting = true;
@@ -2351,10 +2699,8 @@
       log(`project save mode=${state.askSave ? 'save-as' : 'autosave'} setOwnLocation=${state.askSave ? 'yes' : 'no'} chatsPerZip=${state.chatsPerZip}`);
       await saveState();
       setStatus('Preparing project…');
-      const identity = getExportIdentity();
-      const basePath = projectBasePath() || findProjectBaseFromActiveLinks();
-      if (!identity.inProject || !identity.projectName || !basePath) throw new Error('NOT_IN_PROJECT');
-      const projectName = identity.projectName;
+      const started = Date.now();
+      const { basePath, projectName, detached } = await resolveFullProjectIdentity(started);
       const auth = await ensureAuthState();
       const accountName = auth.accountName || auth.accountId || 'ChatGPT Account';
       const browserName = await detectBrowserName();
@@ -2367,7 +2713,9 @@
       runtime.downloadTarget = `Downloads/${batchDownloadFolder('project', projectName, accountName, browserName)}/`;
       log(`project live export autosave target=${runtime.downloadTarget} browser=${browserName} account=${accountName}`);
 
-      const chats = await discoverProjectChats(Date.now(), basePath, projectName);
+      const chats = detached
+        ? await discoverDetachedProjectChats(started, basePath)
+        : await discoverProjectChats(started, basePath, projectName);
       runtime.metrics.projectChatsDiscovered = chats.length;
       if (!chats.length) throw new Error('NO_PROJECT_CHATS_FOUND');
 
@@ -4361,7 +4709,11 @@
     return m ? m[0] : '';
   }
 
-  function filenameFromMetaObject(obj) {
+  function trustedExplicitFilename(name) {
+    return Boolean(name && name !== '.' && name !== '..' && !/[\/\\\x00-\x1f]/.test(name));
+  }
+
+  function filenameFromMetaObject(obj, explicit = false) {
     if (!obj || typeof obj !== 'object') return '';
     const values = [
       obj.name,
@@ -4377,15 +4729,23 @@
       const cleaned = canonicalDownloadFilename(value || '');
       if (cleaned && looksLikeUploadedFilename(cleaned)) return cleaned;
     }
+    if (explicit) {
+      for (const value of values) {
+        const cleaned = canonicalDownloadFilename(value || '');
+        if (trustedExplicitFilename(cleaned)) return cleaned;
+      }
+    }
     return '';
   }
 
   function addApiDownloadCandidate(out, seen, candidate) {
     const name = canonicalDownloadFilename(candidate?.name || downloadFilenameFromHref(candidate?.pointer || candidate?.url || candidate?.sandboxPath || ''));
-    const sandboxPath = normalizeSandboxPath(candidate?.sandboxPath || candidate?.pointer || '', name);
+    const sandboxPath = candidate?.filesOnly
+      ? normalizeSandboxPath(candidate?.sandboxPath || candidate?.pointer || '')
+      : normalizeSandboxPath(candidate?.sandboxPath || candidate?.pointer || '', name);
     const fileId = pointerToFileId(candidate?.fileId || candidate?.file_id || candidate?.pointer || candidate?.url || '');
     const url = String(candidate?.url || (sandboxPath ? `sandbox:${sandboxPath}` : '') || '').trim();
-    if (!name || !looksLikeUploadedFilename(name)) return;
+    if (!name || !(looksLikeUploadedFilename(name) || (candidate?.filesOnly && trustedExplicitFilename(name) && (sandboxPath || fileId || isStrongDownloadHref(url))))) return;
     const key = [name.toLowerCase(), sandboxPath, fileId, candidate?.messageId || '', candidate?.conversationId || ''].join('|');
     if (seen.has(key)) return;
     seen.add(key);
@@ -4400,7 +4760,7 @@
     });
   }
 
-  function filenameFromUploadMetaObject(obj) {
+  function filenameFromUploadMetaObject(obj, explicit = false) {
     if (!obj || typeof obj !== 'object') return '';
     const values = [
       obj.name,
@@ -4416,6 +4776,12 @@
     for (const value of values) {
       const cleaned = cleanUploadedFilename(value || '');
       if (cleaned && looksLikeUploadedFilename(cleaned)) return cleaned;
+    }
+    if (explicit) {
+      for (const value of values) {
+        const cleaned = cleanUploadedFilename(value || '');
+        if (trustedExplicitFilename(cleaned)) return cleaned;
+      }
     }
     return '';
   }
@@ -4435,7 +4801,7 @@
       url = `${location.origin}/backend-api/files/download/${encodeURIComponent(fileId)}?conversation_id=${encodeURIComponent(String(candidate?.conversationId || ''))}&inline=false`;
     }
 
-    if (!name || !looksLikeUploadedFilename(name)) return;
+    if (!name || !(looksLikeUploadedFilename(name) || (candidate?.filesOnly && trustedExplicitFilename(name) && (fileId || isStrongDownloadHref(url))))) return;
     if (!url || !/^https:/i.test(url)) return;
 
     const key = [name.toLowerCase(), url, fileId, candidate?.messageId || '', candidate?.conversationId || ''].join('|');
@@ -4451,7 +4817,7 @@
     });
   }
 
-  function collectConversationApiUploadEntries(data, conversationId = '', projectId = '') {
+  function collectConversationApiUploadEntries(data, conversationId = '', projectId = '', filesOnly = false) {
     const mapping = data?.mapping || {};
     const out = [];
     const seen = new Set();
@@ -4460,7 +4826,7 @@
 
     const inspectUploadRef = (ref, ctx = {}) => {
       if (!ref || typeof ref !== 'object') return;
-      const refName = filenameFromUploadMetaObject(ref);
+      const refName = filenameFromUploadMetaObject(ref, filesOnly);
       const refFileId = String(
         ref.file_id
         || ref.fileId
@@ -4477,6 +4843,7 @@
         pointer: refPointer,
         fileId: refFileId,
         raw: ref,
+        filesOnly,
         conversationId: cid,
         projectId: String(ctx.projectId || pid || ''),
         messageId: String(ctx.messageId || '')
@@ -4564,7 +4931,7 @@
 
   // Only explicit Markdown download links from visible assistant prose qualify.
   // Do not turn terminal output, code examples or bare paths into file requests.
-  function explicitSandboxDownloadLinks(text) {
+  function explicitSandboxDownloadLinks(text, filesOnly = false) {
     const links = [];
     let fence = null;
     const visibleLines = [];
@@ -4584,13 +4951,13 @@
     for (const match of prose.matchAll(pattern)) {
       const raw = match[1] || match[2];
       const path = normalizeSandboxPath(raw);
-      const name = downloadFilenameFromHref(raw);
-      if (path && name && /\.[a-z0-9]{1,12}$/i.test(name)) links.push({ name, sandboxPath: path });
+      const name = downloadFilenameFromHref(raw) || (filesOnly && path ? cleanUploadedFilename(path.split('/').pop()) : '');
+      if (path && name && (/\.[a-z0-9]{1,12}$/i.test(name) || (filesOnly && trustedExplicitFilename(name)))) links.push({ name, sandboxPath: path });
     }
     return links;
   }
 
-  function collectConversationApiDownloadEntries(data, conversationId = '', projectId = '') {
+  function collectConversationApiDownloadEntries(data, conversationId = '', projectId = '', filesOnly = false) {
     const mapping = data?.mapping || {};
     const out = [];
     const seen = new Set();
@@ -4611,10 +4978,10 @@
 
       const inspectRef = (ref) => {
         if (!ref || typeof ref !== 'object') return;
-        const refName = filenameFromMetaObject(ref);
+        const refName = filenameFromMetaObject(ref, filesOnly);
         const refFileId = String(ref.file_id || ref.fileId || pointerToFileId(ref.id || ref.asset_pointer || ref.pointer || '') || '').trim();
         const refPointer = String(ref.asset_pointer || ref.pointer || ref.url || ref.download_url || ref.downloadUrl || ref.file_url || '').trim();
-        const refSandbox = normalizeSandboxPath(ref.sandbox_path || ref.sandboxPath || refPointer, refName);
+        const refSandbox = normalizeSandboxPath(ref.sandbox_path || ref.sandboxPath || refPointer, filesOnly ? '' : refName);
         const fileSignal = Boolean(
           refName
           || refFileId
@@ -4642,6 +5009,7 @@
             url: isRealDownloadUrlCandidate(refPointer) ? refPointer : '',
             sandboxPath: refSandbox,
             fileId: refFileId,
+            filesOnly,
             conversationId: cid,
             projectId: msgProjectId,
             messageId
@@ -4650,12 +5018,13 @@
 
         const refStrings = collectStringsDeep(ref, 5, []);
         refStrings.forEach((value) => {
-          sandboxPathsFromText(value, refName).forEach((sandboxPath) => {
+          sandboxPathsFromText(value, filesOnly ? '' : refName).forEach((sandboxPath) => {
             const pathName = canonicalDownloadFilename(downloadFilenameFromHref(`sandbox:${sandboxPath}`));
             if (refName && pathName && pathName.toLowerCase() !== canonicalDownloadFilename(refName).toLowerCase()) return;
             addApiDownloadCandidate(out, seen, {
               name: refName || pathName,
               sandboxPath,
+              filesOnly,
               conversationId: cid,
               projectId: msgProjectId,
               messageId
@@ -4694,10 +5063,10 @@
       const messageId = String(msg?.id || '').trim();
       if (!messageId || !cid) continue;
       const msgProjectId = String(pid || msg?.metadata?.gizmo_id || msg?.metadata?.conversation_template_id || '').trim();
-      for (const link of explicitSandboxDownloadLinks(apiMessageText(msg))) {
+      for (const link of explicitSandboxDownloadLinks(apiMessageText(msg), filesOnly)) {
         if (out.some(entry => entry.conversationId === cid && entry.messageId === messageId && entry.sandboxPath === link.sandboxPath)) continue;
         addApiDownloadCandidate(out, seen, {
-          ...link, conversationId: cid, projectId: msgProjectId, messageId
+          ...link, filesOnly, conversationId: cid, projectId: msgProjectId, messageId
         });
       }
     }
@@ -4823,6 +5192,9 @@
 
   async function fetchUploadedFileBytes(url, entry = {}) {
     const raw = String(url || '').trim();
+    const strict = entry?.filesOnly === true;
+    const check = () => { if (strict && typeof entry.check === 'function') entry.check(); };
+    check();
     const fileName = canonicalDownloadFilename(entry?.name || '') || cleanUploadedFilename(entry?.name || '');
     const projectId = String(entry?.projectId || currentProjectId() || '').trim();
     const conversationId = String(entry?.conversationId || currentConversationId() || '').trim();
@@ -4831,6 +5203,7 @@
     const tried = new Set();
 
     const attempt = async (candidate, label = 'upload') => {
+      check();
       const href = String(candidate || '').trim();
       if (!href || tried.has(href)) return null;
       tried.add(href);
@@ -4848,6 +5221,7 @@
         log(`upload candidate ok ${label} ${href} bytes=${result.bytes.length}`);
         return result;
       } catch (error) {
+        check();
         errors.push(`${label}:${error?.message || error}`);
         log(`upload candidate failed ${label} ${href} ${error?.message || error}`);
         return null;
@@ -4867,7 +5241,7 @@
     // Project/ALL exports finish on another chat page. Re-resolve the upload
     // against the source conversation so stale DOM URLs or stripped metadata
     // do not make the file disappear from Upload/.
-    if (conversationId && fileName) {
+    if (!strict && conversationId && fileName) {
       try {
         const conversationData = await fetchConversationJson(conversationId, projectId);
         const apiUploads = collectConversationApiUploadEntries(conversationData, conversationId, projectId)
@@ -4907,17 +5281,22 @@
 
   async function fetchDownloadFileBytes(url, entry = {}) {
     const raw = String(url || '').trim();
+    const strict = entry?.filesOnly === true;
+    const check = () => { if (strict && typeof entry.check === 'function') entry.check(); };
+    check();
     const fileName = canonicalDownloadFilename(entry?.name || '');
     const conversationId = String(entry?.conversationId || currentConversationId() || '').trim();
     const messageId = String(entry?.messageId || '').trim();
     const projectId = String(entry?.projectId || currentProjectId() || '').trim();
     const fileId = String(entry?.fileId || '').trim();
-    const sandboxPath = normalizeSandboxPath(entry?.sandboxPath || raw, fileName)
-      || (fileName ? `/mnt/data/${fileName}` : '');
+    const sandboxPath = strict
+      ? normalizeSandboxPath(entry?.sandboxPath || (/^sandbox:/i.test(raw) ? raw : ''))
+      : normalizeSandboxPath(entry?.sandboxPath || raw, fileName) || (fileName ? `/mnt/data/${fileName}` : '');
     const errors = [];
     const tried = new Set();
 
     const attempt = async (candidate, label = 'download') => {
+      check();
       const href = String(candidate || '').trim();
       if (!href || tried.has(href)) return null;
       tried.add(href);
@@ -4953,6 +5332,7 @@
         log(`download candidate ok ${label} ${href} bytes=${result.bytes.length}`);
         return result;
       } catch (error) {
+        check();
         errors.push(`${label}:${error?.message || error}`);
         log(`download candidate failed ${label} ${href} ${error?.message || error}`);
         return null;
@@ -4974,7 +5354,7 @@
       if (resolved) return resolved;
     }
 
-    if (conversationId && fileName) {
+    if (!strict && conversationId && fileName) {
       try {
         const conversationData = await fetchConversationJson(conversationId, projectId);
         const fullApiCandidates = collectConversationApiDownloadEntries(conversationData, conversationId, projectId)
